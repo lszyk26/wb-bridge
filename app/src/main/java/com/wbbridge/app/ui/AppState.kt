@@ -65,6 +65,10 @@ class AppState(private val context: Context) {
     var autoStart by mutableStateOf(store.autoStart())
         private set
 
+    /** 设置项：强调色。 */
+    var accent by mutableStateOf(Accent.parse(store.accent()))
+        private set
+
     // 所有属性初始化完之后再跑：enrich 是异步的，但 refresh() 要用到上面的状态。
     init {
         CallLog.load(context)
@@ -210,6 +214,11 @@ class AppState(private val context: Context) {
     /** 明确不能用的状态；空 / 网络错误都不算。 */
     private fun isDead(account: Account): Boolean =
         account.health == "auth" || account.health == "restricted" || account.health == "credit"
+
+    fun updateAccent(value: Accent) {
+        accent = value
+        store.setAccent(value.name)
+    }
 
     fun updateAutoStart(value: Boolean) {
         autoStart = value

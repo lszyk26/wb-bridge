@@ -2,6 +2,8 @@
 
 package com.wbbridge.app.ui
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -22,9 +24,15 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -35,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -48,8 +57,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +68,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -71,9 +83,7 @@ import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.CallRecord
 import com.wbbridge.app.server.SERVER_BASE_URL
 import com.wbbridge.app.server.ServerStatus
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val TABS = listOf("账号", "接口", "记录")
 
@@ -81,6 +91,27 @@ private val TABS = listOf("账号", "接口", "记录")
 fun AppRoot(state: AppState) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
+    val activity = context as? Activity
+    val backScope = rememberCoroutineScope()
+    var lastBackAt by remember { mutableLongStateOf(0L) }
+    val overlayOpen = state.importOpen || state.loginOpen || state.report != null || state.pendingDelete != null
+
+    // 返回键分三级：关设置 / 回第一个 Tab / 再按一次才退出，避免误触直接杀掉。
+    BackHandler(enabled = !overlayOpen) {
+        when {
+            state.showSettings -> state.showSettings = false
+            state.tab != 0 -> state.tab = 0
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackAt < 2000L) {
+                    activity?.finish()
+                } else {
+                    lastBackAt = now
+                    backScope.launch { snackbar.showSnackbar("再按一次退出") }
+                }
+            }
+        }
+    }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -403,6 +434,20 @@ private fun EmptyAccountsCard(filtered: Boolean) {
 }
 
 @Composable
+private fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 900f),
+        label = "pressScale",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+@Composable
 private fun AccountCard(
     account: Account,
     active: Boolean,
@@ -411,6 +456,7 @@ private fun AccountCard(
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
 
     val borderColor by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -434,7 +480,14 @@ private fun AccountCard(
     )
 
     Card(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onSelect),
+        modifier = modifier.fillMaxWidth()
+            .pressScale(interaction)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onSelect,
+            ),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -580,6 +633,7 @@ private fun statusOf(account: Account): Pair<String, Color> = when {
 private fun RecordsTab() {
     val context = LocalContext.current
     val records = CallLog.records
+    var selected by remember { mutableStateOf<CallRecord?>(null) }
     if (records.isEmpty()) {
         Column(
             Modifier.fillMaxSize().padding(32.dp),
@@ -611,10 +665,24 @@ private fun RecordsTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { RecordsSummary(records) { CallLog.clear(context) } }
-        records.groupBy { DAY_FORMAT.format(Date(it.at)) }.forEach { (day, rows) ->
+        records.groupBy { dayKey(it.at) }.forEach { (day, rows) ->
             item(key = "day-$day") { DayHeader(dayLabel(day)) }
-            items(rows) { record -> RecordCard(record) }
+            items(rows) { record ->
+                RecordCard(
+                    record = record,
+                    onClick = { selected = record },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(260, easing = LinearOutSlowInEasing),
+                        placementSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = tween(200, easing = FastOutLinearInEasing),
+                    ),
+                )
+            }
         }
+    }
+
+    selected?.let { record ->
+        RecordSheet(record) { selected = null }
     }
 }
 
@@ -662,12 +730,21 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
 @Composable
 private fun RecordStat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(
-            value,
-            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                    (slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(140)))
+            },
+            label = "stat",
+        ) { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(1.dp))
         Text(
             label,
@@ -688,8 +765,17 @@ private fun DayHeader(text: String) {
 }
 
 @Composable
-private fun RecordCard(record: CallRecord) {
+private fun RecordCard(record: CallRecord, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
     Card(
+        modifier = modifier.fillMaxWidth()
+            .pressScale(interaction)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -757,30 +843,6 @@ private fun RecordCard(record: CallRecord) {
     }
 }
 
-private val RECORD_TIME = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-private val DAY_FORMAT = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-
-private fun formatTime(at: Long): String = RECORD_TIME.format(Date(at))
-
-private fun dayLabel(key: String): String {
-    val today = DAY_FORMAT.format(Date())
-    val yesterday = DAY_FORMAT.format(Date(System.currentTimeMillis() - 86_400_000L))
-    return when (key) {
-        today -> "今天"
-        yesterday -> "昨天"
-        else -> key.substring(5)
-    }
-}
-
-private fun formatTokens(value: Int): String = String.format(Locale.US, "%,d", value)
-
-private fun formatDuration(ms: Long): String =
-    if (ms < 1000) "$ms 毫秒" else String.format(Locale.US, "%.1f 秒", ms / 1000.0)
-
-/** 0 就写 0，别写 0.00；有小数才保留两位。 */
-private fun formatCreditNumber(value: Double): String =
-    if (value == 0.0) "0" else String.format(Locale.US, "%.2f", value)
-
 // ------------------------------------------------------------------ //
 // 设置
 // ------------------------------------------------------------------ //
@@ -792,6 +854,30 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            ) {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("强调色", style = MaterialTheme.typography.titleSmall) },
+                        supportingContent = { Text("固定几套，不跟系统取色", style = MaterialTheme.typography.bodySmall) },
+                    )
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp)
+                            .padding(bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Accent.entries.forEach { accent ->
+                            AccentDot(accent, state.accent == accent) { state.updateAccent(accent) }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(
                 shape = MaterialTheme.shapes.large,
@@ -824,6 +910,34 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccentDot(accent: Accent, selected: Boolean, onClick: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val color = Color(if (dark) accent.dark else accent.light)
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.82f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "accentDot",
+    )
+    Box(
+        Modifier.size(32.dp)
+            .scale(scale)
+            .clip(CircleShape)
+            .background(color)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = accent.label,
+                tint = if (dark) Color(0xFF101413) else Color.White,
+                modifier = Modifier.size(17.dp),
             )
         }
     }

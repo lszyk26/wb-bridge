@@ -71,6 +71,13 @@ class AccountStore(context: Context) {
         }
     }
 
+    /** 强调色，存名字（GREEN / BLUE …），默认绿。 */
+    fun accent(): String = prefs.getString(KEY_ACCENT, "GREEN").orEmpty()
+
+    fun setAccent(value: String) {
+        prefs.edit().putString(KEY_ACCENT, value).apply()
+    }
+
     /** 进 App 就自动拉起本地端点。默认关，用户自己在设置里开。 */
     fun autoStart(): Boolean = prefs.getBoolean(KEY_AUTO_START, false)
 
@@ -121,5 +128,6 @@ class AccountStore(context: Context) {
         private const val KEY_REGION = "active-region"
         private const val KEY_ACTIVE = "active-account"
         private const val KEY_AUTO_START = "auto-start"
+        private const val KEY_ACCENT = "accent"
     }
 }

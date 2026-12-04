@@ -16,6 +16,28 @@ import androidx.compose.ui.unit.sp
 
 // 不用动态取色。系统取色会把卡片染成薄荷绿/淡粉，一屏两种色调，就是“塑料感”的根源。
 // 这里固定成：浅灰画布 + 白卡片 + 墨色文字 + 一个饱和绿强调色。
+/** 固定几套强调色，用户自己挑；不跟系统动态取色。 */
+enum class Accent(
+    val label: String,
+    val light: Long,
+    val lightContainer: Long,
+    val onLightContainer: Long,
+    val dark: Long,
+    val darkContainer: Long,
+    val onDarkContainer: Long,
+) {
+    GREEN("绿", 0xFF00A870, 0xFFC9F2E0, 0xFF00382A, 0xFF4CD7A5, 0xFF005139, 0xFFB8F0DA),
+    BLUE("蓝", 0xFF1E6FD9, 0xFFD6E3FF, 0xFF001B3E, 0xFFA9C7FF, 0xFF00306B, 0xFFD6E3FF),
+    PURPLE("紫", 0xFF7C4DFF, 0xFFE9DDFF, 0xFF23005B, 0xFFCFBDFF, 0xFF3B1E85, 0xFFE9DDFF),
+    ORANGE("橙", 0xFFC46A00, 0xFFFFDCC2, 0xFF2E1500, 0xFFFFB86B, 0xFF4A2800, 0xFFFFDCC2),
+    RED("红", 0xFFC62828, 0xFFFFDAD6, 0xFF410002, 0xFFFFB4AB, 0xFF690005, 0xFFFFDAD6),
+    TEAL("青", 0xFF007C91, 0xFFB8EAFA, 0xFF001F26, 0xFF6CD6F0, 0xFF004E5C, 0xFFB8EAFA);
+
+    companion object {
+        fun parse(raw: String?): Accent = entries.firstOrNull { it.name.equals(raw?.trim(), true) } ?: GREEN
+    }
+}
+
 private val Light = lightColorScheme(
     primary = Color(0xFF00A870),
     onPrimary = Color.White,
@@ -103,9 +125,17 @@ private val WbShapes = Shapes(
 )
 
 @Composable
-fun WbTheme(content: @Composable () -> Unit) {
+fun WbTheme(accent: Accent = Accent.GREEN, content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val base = if (dark) Dark else Light
+    val scheme = base.copy(
+        primary = Color(if (dark) accent.dark else accent.light),
+        onPrimary = if (dark) Color(0xFF101413) else Color.White,
+        primaryContainer = Color(if (dark) accent.darkContainer else accent.lightContainer),
+        onPrimaryContainer = Color(if (dark) accent.onDarkContainer else accent.onLightContainer),
+    )
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        colorScheme = scheme,
         typography = WbTypography,
         shapes = WbShapes,
         content = content,

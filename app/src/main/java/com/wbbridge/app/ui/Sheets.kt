@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wbbridge.app.account.Region
+import com.wbbridge.app.server.CallRecord
 import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------ //
@@ -183,6 +184,86 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
                 Text(if (state.loginWaiting) "等待授权" else "打开授权页")
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ //
+// 调用详情
+// ------------------------------------------------------------------ //
+
+@Composable
+fun RecordSheet(record: CallRecord, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    record.model.ifBlank { "未知模型" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = if (record.ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Text(
+                        if (record.ok) "成功" else "失败",
+                        Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (record.ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                formatFullTime(record.at),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(8.dp))
+            RecordRow("账号", record.account.ifBlank { "—" })
+            RecordRow("耗时", formatDuration(record.durationMs))
+            RecordRow("输入", "${formatTokens(record.prompt)} tokens")
+            RecordRow("输出", "${formatTokens(record.completion)} tokens")
+            RecordRow("合计", "${formatTokens(record.prompt + record.completion)} tokens")
+            RecordRow("积分", record.credits?.let { "${formatCreditNumber(it)} 积分" } ?: "上游没返回")
+            if (!record.ok && record.detail.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "失败原因",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(record.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(64.dp),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

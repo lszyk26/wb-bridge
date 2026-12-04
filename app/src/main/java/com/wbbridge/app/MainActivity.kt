@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val state = AppState(applicationContext)
         setContent {
-            WbTheme {
+            WbTheme(accent = state.accent) {
                 AppRoot(state)
             }
         }
