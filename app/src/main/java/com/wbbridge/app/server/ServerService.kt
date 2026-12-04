@@ -14,6 +14,7 @@ import com.wbbridge.app.R
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.net.AccountKeeper
 import com.wbbridge.app.ui.I18n
+import com.wbbridge.app.ui.Lang
 import com.wbbridge.app.net.ModelCatalog
 
 /**
@@ -30,6 +31,8 @@ class ServerService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = AccountStore(this)
+        // 服务可能被系统单独拉起，这时 AppState 还没建，语言得自己读一次。
+        I18n.lang = Lang.parse(store.lang())
         CallLog.load(this)
         ensureChannel()
         // 端点常驻时顺手保活：定时探一遍账号，掉线的能早点发现。
