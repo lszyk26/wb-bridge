@@ -6,6 +6,15 @@
 > **状态：0.5.1 开发中。** 当前可用：账号导入（任意 JSON）/ 多账号管理 / 浏览器授权登录 / 端点与密钥。
 > 桥接服务（`/v1/models`、`/v1/chat/completions`）在接下来的里程碑里接入。
 
+## 下载
+
+每次推送 `main` 自动构建、自动覆盖，链接固定：
+
+- 自建下载站：<https://dl.0lt.top/wb-bridge.apk>（国内相对稳定，推荐）
+- GitHub 备用：<https://github.com/lszyk26/wb-bridge/releases/download/dev/wb-bridge-debug.apk>
+
+签名固定，已装旧版可以直接覆盖安装。
+
 ## 为什么再写一个
 
 现存的实现要么把账号绑死在单个 App 里，要么只能逐个走 OAuth 登录。本项目从第一天
@@ -81,6 +90,7 @@
 仓库不带 Gradle wrapper 二进制，CI 用固定版本 Gradle 构建：
 
 - push 到 `main` 后，在 Actions 的 `build` run 里下载 `wb-bridge-debug` artifact
+- 构建成功后自动同步到 `dl.0lt.top`，见上面的下载地址
 - 本地构建需要 JDK 21 + Android SDK 35 + Gradle 8.9：`gradle :app:assembleDebug`
 
 ## 合规与风险
