@@ -107,6 +107,11 @@ data class Account(
             )
         }
 
+        /** 授权登录拿到的 token 是 JWT，uid 和过期时间直接从 payload 里读。 */
+        fun uidFromToken(token: String): String = Jwt.claims(token)?.optString("sub").orEmpty()
+
+        fun expiryFromToken(token: String): Long = Jwt.claims(token)?.optLong("exp", 0L) ?: 0L
+
         private fun JSONObject.firstString(vararg keys: String): String =
             keys.firstNotNullOfOrNull { key -> optString(key).trim().takeIf { it.isNotEmpty() } }.orEmpty()
     }
