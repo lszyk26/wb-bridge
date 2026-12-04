@@ -1,7 +1,7 @@
 name: build
 
 # 私密仓库阶段也用 Actions 构建：本机没有 Android SDK 也能随时拿到 APK。
-# 构建失败时把日志尾巴开成一个 issue：Actions 的日志下载要过 Azure 签名，
+# 构建失败时把编译错误摘出来开成 issue：Actions 的日志下载要过 Azure 签名，
 # 命令行取不到原文，issue 正文是唯一能直接读到的地方。
 # 构建成功后覆盖 dev release 里的固定文件名，手机上点一个地址就能下载。
 
@@ -53,9 +53,15 @@ jobs:
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
             echo '```'
-            tail -c 20000 build.log
+            { grep -E '^e: |What went wrong|Execution failed for task|^Caused by: |^FAILURE: ' build.log || true; } | tail -n 100
+            echo '```'
+            echo
+            echo '<details><summary>raw tail</summary>'
             echo
             echo '```'
+            tail -n 20 build.log
+            echo '```'
+            echo '</details>'
           } > failure.md
           gh issue create --title "[ci] build failure ${GITHUB_RUN_ID}" --body-file failure.md || true
 
