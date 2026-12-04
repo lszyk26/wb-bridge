@@ -69,7 +69,8 @@ data class Account(
     companion object {
         fun fromJson(obj: JSONObject, hint: Region? = null): Account? {
             val token = obj.firstString("accessToken", "access_token", "token")
-            if (token.isBlank()) return null
+            // 泛解析会碰到很多普通字段，太短的值不当成 token，避免把计数、名字之类收进来。
+            if (token.length < 20) return null
 
             val domain = obj.firstString("domain", "host")
             val region = when {

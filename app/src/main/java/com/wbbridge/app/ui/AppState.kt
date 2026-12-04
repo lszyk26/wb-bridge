@@ -10,7 +10,7 @@ import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 
-/** UI 的唯一状态入口：账号、当前选中项、对话框与提示。 */
+/** UI 的唯一状态入口：账号、当前选中项、导入流程与提示。 */
 class AppState(private val context: Context) {
 
     private val store = AccountStore(context)
@@ -23,29 +23,39 @@ class AppState(private val context: Context) {
 
     val apiKey: String = store.apiKey()
 
-    var tab by mutableStateOf(0)
-    var report by mutableStateOf<AccountStore.Report?>(null)
+    var showSettings by mutableStateOf(false)
+    var importOpen by mutableStateOf(false)
+    var draft by mutableStateOf("")
+    var importError by mutableStateOf<String?>(null)
+    var report by mutableStateOf<ImportSummary?>(null)
     var note by mutableStateOf<String?>(null)
-    var help by mutableStateOf(false)
     var pendingDelete by mutableStateOf<Account?>(null)
+
+    data class ImportSummary(val added: Int, val updated: Int, val skipped: Int)
 
     fun refresh() {
         accountsState = store.all()
         activeState = store.active()
     }
 
-    fun importText(text: String) {
-        val parsed = AccountJson.parse(text)
+    fun openImport() {
+        importError = null
+        importOpen = true
+    }
+
+    /** 粘贴框和文件选择器共用同一条路径：先填进 [draft]，再走这里解析。 */
+    fun submitImport() {
+        val parsed = AccountJson.parse(draft)
         parsed.fatal?.let {
-            note = it
+            importError = it
             return
         }
-        if (parsed.accounts.isEmpty()) {
-            note = "没有可导入的账号（${parsed.invalid} 项无效）"
-            return
-        }
-        report = store.merge(parsed.accounts, parsed.invalid)
+        val merged = store.merge(parsed.accounts)
         refresh()
+        report = ImportSummary(merged.added, merged.updated, parsed.skipped)
+        draft = ""
+        importError = null
+        importOpen = false
     }
 
     fun exportText(): String = AccountJson.export(accounts)

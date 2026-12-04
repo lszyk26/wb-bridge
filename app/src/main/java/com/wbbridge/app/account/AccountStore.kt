@@ -14,7 +14,7 @@ class AccountStore(context: Context) {
     private val dir = File(context.filesDir, "accounts").apply { mkdirs() }
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    data class Report(val added: Int, val updated: Int, val invalid: Int)
+    data class Report(val added: Int, val updated: Int)
 
     fun all(): List<Account> = Region.entries.flatMap { read(it) }
 
@@ -30,7 +30,7 @@ class AccountStore(context: Context) {
             .apply()
     }
 
-    fun merge(incoming: List<Account>, invalid: Int): Report {
+    fun merge(incoming: List<Account>): Report {
         var added = 0
         var updated = 0
         Region.entries.forEach { region ->
@@ -50,7 +50,7 @@ class AccountStore(context: Context) {
             write(region, current)
         }
         if (active() == null) incoming.firstOrNull()?.let { setActive(it) }
-        return Report(added, updated, invalid)
+        return Report(added, updated)
     }
 
     fun delete(account: Account) {
