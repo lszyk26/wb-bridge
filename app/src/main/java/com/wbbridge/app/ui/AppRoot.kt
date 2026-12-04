@@ -484,6 +484,7 @@ private fun AccountCard(
                             }
                         }
                     }
+                    AgeChip(account)
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -493,16 +494,19 @@ private fun AccountCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (account.expiresAtMillis > 0L) {
-                    Text(
-                        expiryText(account),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (account.expired) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                Spacer(Modifier.height(2.dp))
+                val status = statusOf(account)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(status.second))
+                    Spacer(Modifier.width(5.dp))
+                    Text(status.first, style = MaterialTheme.typography.labelSmall, color = status.second)
+                    if (account.expiresAtMillis > 0L) {
+                        Text(
+                            " · ${expiryText(account)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             Icon(
@@ -532,6 +536,37 @@ private fun AccountCard(
             }
         }
     }
+}
+
+@Composable
+private fun AgeChip(account: Account) {
+    val days = account.ageDays
+    val old = days >= 30L
+    val label = when {
+        days < 0L -> "未知"
+        old -> "老号"
+        else -> "新号"
+    }
+    Spacer(Modifier.width(6.dp))
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = if (old) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (old) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun statusOf(account: Account): Pair<String, Color> = when {
+    account.expired -> "已过期" to MaterialTheme.colorScheme.error
+    account.restricted || account.health == "restricted" -> "受限" to MaterialTheme.colorScheme.error
+    account.health == "auth" -> "登录失效" to MaterialTheme.colorScheme.error
+    else -> "正常" to MaterialTheme.colorScheme.primary
 }
 
 // ------------------------------------------------------------------ //

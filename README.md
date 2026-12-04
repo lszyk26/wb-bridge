@@ -3,8 +3,8 @@
 把 WorkBuddy（国内版 / 国际版）账号接到任意 OpenAI 兼容客户端的 Android 应用：
 在手机本地起一个转发端点，客户端把 `baseUrl` 指过来即可。
 
-> **状态：0.8.0 开发中。** 当前可用：账号导入（任意 JSON）/ 多账号管理 / 浏览器授权登录 /
-> 本地端点（`/v1/models`、`/v1/chat/completions`）/ 调用记录。
+> **状态：0.9.0 开发中。** 当前可用：账号导入（任意 JSON）/ 多账号管理 / 浏览器授权登录 /
+> 本地端点（`/v1/models`、`/v1/chat/completions`）/ 调用记录 / 账号状态与老号新号。
 
 ## 下载
 
@@ -33,6 +33,7 @@
 - [x] 本地端点：前台服务 + `/v1/models`（上游真实目录）
 - [x] `/v1/chat/completions`：身份头、请求整形、SSE 透传、非流式聚合
 - [x] 调用记录：模型、耗时、tokens、积分、成功/失败，保留最近 500 条
+- [x] 账号状态（正常 / 受限 / 登录失效 / 已过期）与老号/新号
 - [ ] Token 自动刷新
 - [ ] 悬浮窗保活 / 局域网访问
 
@@ -45,6 +46,10 @@
 
 流式客户端会收到原样的 SSE；客户端要求 `stream:false` 时，本地端点会把上游的
 SSE 聚合成一条完整回复再返回。每次对话结束，「记录」页会出现一条记录。
+
+账号卡片会显示状态和「老号 / 新号」：老号按账号首个套餐的 `CreateTime` 算（导入包里
+带 `credits.packages[].create_time` 或 `addedAt` 的直接读；App 里登录的账号会拉一次账单补上），
+超过 30 天算老号。
 
 服务是前台进程，通知栏会常驻一条；如果系统仍然把它清掉，到电池设置里允许后台运行。
 
@@ -60,8 +65,7 @@ SSE 聚合成一条完整回复再返回。每次对话结束，「记录」页�
   "version": 1,
   "exportedAt": "2026-12-04T08:00:00Z",
   "accounts": [
-    { "region": "cn", "nickname": "演示号", "accessToken": "eyJhbGciOi..." },
-    { "region": "global", "nickname": "demo", "accessToken": "eyJhbGciOi..." }
+    { "region": "cn", "nickname": "演示号", "accessToken": "eyJhbGciOi..." }
   ]
 }
 ```
@@ -93,6 +97,7 @@ SSE 聚合成一条完整回复再返回。每次对话结束，「记录」页�
   > 导入时选的分区
 - `uid` / 过期时间缺了就从 JWT payload 里读；`{"10086": {...}}` 这种 map 会把 key 当 uid
 - 同一 `region + uid` 的账号会**更新**而不是新增；同一文件里重复的条目计入「跳过」
+- 账号对象里出现 `addedAt` / `create_time` / `CreateTime` 时，取最早的一个当账号起点
 
 > 导入文件里是明文 token。不要把它提交到仓库、不要贴到聊天里。
 
