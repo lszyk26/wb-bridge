@@ -2,7 +2,10 @@ package com.wbbridge.app.server
 
 import android.util.Log
 import com.wbbridge.app.account.Account
+import com.wbbridge.app.net.ChatClient
 import com.wbbridge.app.net.ModelCatalog
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.InputStream
@@ -18,11 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 只监听回环地址的 OpenAI 兼容端点。
  *
- * 目前实现 `/v1/models` 与 `/health`；chat 在下一步接。请求按字节读：
- * body 里可能有中文，先转字符再按字符数读会和 Content-Length 对不上。
+ * `/v1/models` 直接转上游目录；`/v1/chat/completions` 流式透传，
+ * 客户端要 `stream:false` 时在这里把 SSE 聚合成一个完整回复。
+ * 请求按字节读：body 里可能有中文，先转字符再按字符数读会和 Content-Length 对不上。
  *
- * 每个请求都要带共享密钥，因为端点背后握着一个账号凭证；同设备上的
- * 其它应用即使能连上端口，没有密钥也用不了。
+ * 每个请求都要带共享密钥，因为端点背后握着一个账号凭证。
  */
 class LocalServer(
     private val port: Int,
@@ -90,7 +93,6 @@ class LocalServer(
                             line.substring(index + 1).trim()
                     }
                 }
-                drain(input, headers["content-length"]?.toIntOrNull() ?: 0)
 
                 val method = requestLine.substringBefore(' ')
                 val path = requestLine.split(' ').getOrNull(1)?.substringBefore('?').orEmpty()
@@ -111,12 +113,35 @@ class LocalServer(
                     return@use
                 }
 
+                val length = headers["content-length"]?.toIntOrNull() ?: 0
+                if (length > MAX_BODY) {
+                    send(output, 413, errorJson("request too large", "payload_too_large"))
+                    return@use
+                }
+                if (headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true) {
+                    send(output, 411, errorJson("chunked request body not supported", "length_required"))
+                    return@use
+                }
+                if (headers["expect"]?.contains("100-continue", ignoreCase = true) == true) {
+                    output.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                    output.flush()
+                }
+                val body = readBody(input, length)
+
                 ServerStatus.bump()
 
                 when {
                     method == "GET" && path == "/v1/models" -> models(output)
                     method == "GET" && (path == "/health" || path == "/healthz") ->
                         send(output, 200, "{\"ok\":true,\"service\":\"wb-bridge\",\"port\":$port}")
+                    method == "POST" && path == "/v1/chat/completions" -> {
+                        val contentType = headers["content-type"].orEmpty().trim().lowercase()
+                        if (!contentType.startsWith("application/json")) {
+                            send(output, 415, errorJson("Content-Type must be application/json", "unsupported_media_type"))
+                        } else {
+                            chat(output, body)
+                        }
+                    }
                     else -> send(output, 404, errorJson("not found", "not_found"))
                 }
             }.onFailure { Log.e(TAG, "request failed", it) }
@@ -141,6 +166,136 @@ class LocalServer(
         send(output, 200, "{\"object\":\"list\",\"data\":[$data]}")
     }
 
+    private fun chat(output: OutputStream, body: ByteArray) {
+        val current = account()
+        if (current == null) {
+            send(output, 401, errorJson("no account selected", "no_account"))
+            return
+        }
+        val request = runCatching { JSONObject(String(body, StandardCharsets.UTF_8)) }.getOrNull()
+        if (request == null) {
+            send(output, 400, errorJson("invalid json", "invalid_request"))
+            return
+        }
+        // 先记下客户端要什么：prepareChatBody 会强制 stream:true。
+        val wantsStream = request.optBoolean("stream", false)
+        val model = request.optString("model")
+
+        when (val result = ChatClient.open(current, request)) {
+            is ChatClient.Result.Failed -> {
+                val code = if (result.status == 401) 401 else 502
+                send(output, code, errorJson(result.message, "upstream_error"))
+            }
+            is ChatClient.Result.Ok -> {
+                try {
+                    if (wantsStream) relay(output, result) else aggregate(output, result, model)
+                } catch (e: Exception) {
+                    Log.e(TAG, "chat interrupted", e)
+                } finally {
+                    runCatching { result.connection.disconnect() }
+                }
+            }
+        }
+    }
+
+    /** 流式：上游给什么就转什么，每个分片立即 flush。 */
+    private fun relay(output: OutputStream, result: ChatClient.Result.Ok) {
+        val head = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+            "Cache-Control: no-cache\r\n" +
+            "Connection: close\r\n\r\n"
+        output.write(head.toByteArray(StandardCharsets.US_ASCII))
+        output.flush()
+
+        val buffer = ByteArray(8 * 1024)
+        while (true) {
+            val read = result.stream.read(buffer)
+            if (read < 0) break
+            output.write(buffer, 0, read)
+            output.flush()
+        }
+    }
+
+    /** 非流式：上游只会流式，所以在这里把 SSE 收成一条完整回复。 */
+    private fun aggregate(output: OutputStream, result: ChatClient.Result.Ok, model: String) {
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        val calls = JSONArray()
+        var finishReason: String? = null
+        var promptTokens = 0
+        var completionTokens = 0
+
+        result.stream.bufferedReader(Charsets.UTF_8).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                val trimmed = line.trim()
+                if (!trimmed.startsWith("data:")) continue
+                val payload = trimmed.removePrefix("data:").trim()
+                if (payload.isEmpty() || payload == "[DONE]") continue
+                val frame = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+
+                frame.optJSONObject("usage")?.let { usage ->
+                    promptTokens = usage.optInt("prompt_tokens", promptTokens)
+                    completionTokens = usage.optInt("completion_tokens", completionTokens)
+                }
+                val choice = frame.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                choice.optString("finish_reason").takeIf { it.isNotEmpty() }?.let { finishReason = it }
+                val delta = choice.optJSONObject("delta") ?: continue
+                delta.optString("content").takeIf { it.isNotEmpty() }?.let { content.append(it) }
+                delta.optString("reasoning_content").takeIf { it.isNotEmpty() }?.let { reasoning.append(it) }
+                delta.optJSONArray("tool_calls")?.let { mergeToolCalls(calls, it) }
+            }
+        }
+
+        val message = JSONObject().apply {
+            put("role", "assistant")
+            put("content", content.toString())
+            if (reasoning.isNotEmpty()) put("reasoning_content", reasoning.toString())
+            if (calls.length() > 0) put("tool_calls", calls)
+        }
+        val payload = JSONObject().apply {
+            put("id", "chatcmpl-" + System.currentTimeMillis())
+            put("object", "chat.completion")
+            put("created", System.currentTimeMillis() / 1000)
+            put("model", model)
+            put("choices", JSONArray().put(JSONObject().apply {
+                put("index", 0)
+                put("message", message)
+                put("finish_reason", finishReason ?: if (calls.length() > 0) "tool_calls" else "stop")
+            }))
+            put("usage", JSONObject().apply {
+                put("prompt_tokens", promptTokens)
+                put("completion_tokens", completionTokens)
+                put("total_tokens", promptTokens + completionTokens)
+            })
+        }
+        send(output, 200, payload.toString())
+    }
+
+    /** tool_calls 的参数是分片到达的，按 index 拼起来。 */
+    private fun mergeToolCalls(sink: JSONArray, deltas: JSONArray) {
+        for (i in 0 until deltas.length()) {
+            val row = deltas.optJSONObject(i) ?: continue
+            val index = row.optInt("index", i)
+            while (sink.length() <= index) {
+                sink.put(JSONObject().apply {
+                    put("id", "")
+                    put("type", "function")
+                    put("function", JSONObject().apply {
+                        put("name", "")
+                        put("arguments", "")
+                    })
+                })
+            }
+            val target = sink.optJSONObject(index) ?: continue
+            val function = target.optJSONObject("function") ?: continue
+            row.optString("id").takeIf { it.isNotEmpty() }?.let { target.put("id", it) }
+            val incoming = row.optJSONObject("function") ?: continue
+            incoming.optString("name").takeIf { it.isNotEmpty() }?.let { function.put("name", it) }
+            function.put("arguments", function.optString("arguments") + incoming.optString("arguments"))
+        }
+    }
+
     /** `Host` 必须是本机名字；没有 Host（HTTP/1.0）的请求放行。 */
     private fun hostAllowed(host: String?): Boolean {
         val value = host?.trim().orEmpty()
@@ -155,16 +310,16 @@ class LocalServer(
             name == "[::1]"
     }
 
-    /** 读掉请求体，避免客户端在等我们收完时被 RST。 */
-    private fun drain(input: InputStream, length: Int) {
-        if (length <= 0) return
-        val buffer = ByteArray(minOf(length, 16 * 1024))
-        var left = length
-        while (left > 0) {
-            val read = input.read(buffer, 0, minOf(left, buffer.size))
-            if (read < 0) return
-            left -= read
+    private fun readBody(input: InputStream, length: Int): ByteArray {
+        if (length <= 0) return ByteArray(0)
+        val buffer = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val count = input.read(buffer, read, length - read)
+            if (count < 0) break
+            read += count
         }
+        return if (read == length) buffer else buffer.copyOf(read)
     }
 
     private fun readLine(input: InputStream): String? {
@@ -181,9 +336,13 @@ class LocalServer(
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
         val reason = when (code) {
             200 -> "OK"
+            400 -> "Bad Request"
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
+            411 -> "Length Required"
+            413 -> "Payload Too Large"
+            415 -> "Unsupported Media Type"
             502 -> "Bad Gateway"
             else -> "Error"
         }
@@ -202,5 +361,6 @@ class LocalServer(
 
     private companion object {
         const val TAG = "WBBridge"
+        const val MAX_BODY = 32 * 1024 * 1024
     }
 }
