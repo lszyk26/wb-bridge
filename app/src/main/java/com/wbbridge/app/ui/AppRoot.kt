@@ -11,8 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,11 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wbbridge.app.account.Account
+import com.wbbridge.app.account.Region
 
+private const val ENDPOINT = "http://127.0.0.1:8765/v1"
 private val TABS = listOf("账号", "接口", "记录")
 
 @Composable
@@ -92,27 +93,23 @@ fun AppRoot(state: AppState) {
         topBar = {
             if (state.showSettings) {
                 TopAppBar(
-                    title = { Text("设置") },
+                    title = { Text("设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
                     navigationIcon = {
                         IconButton(onClick = { state.showSettings = false }) {
                             Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
             } else {
                 TopAppBar(
-                    title = { Text("WB Bridge") },
+                    title = { Text("WB Bridge", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
                     actions = {
                         IconButton(onClick = { state.showSettings = true }) {
                             Icon(Icons.Rounded.Settings, contentDescription = "设置")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
             }
         },
@@ -161,7 +158,8 @@ fun AppRoot(state: AppState) {
                 AnimatedContent(
                     targetState = state.tab,
                     transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                        (scaleIn(initialScale = 0.97f, animationSpec = tween(200)) + fadeIn(tween(160))) togetherWith
+                            (scaleOut(targetScale = 1.01f, animationSpec = tween(140)) + fadeOut(tween(120)))
                     },
                     label = "tab",
                 ) { tab ->
@@ -206,20 +204,35 @@ fun AppRoot(state: AppState) {
 
 @Composable
 private fun AccountsTab(state: AppState) {
+    var filter by remember { mutableStateOf(0) }
+    val accounts = when (filter) {
+        1 -> state.accounts.filter { it.region == Region.CN }
+        2 -> state.accounts.filter { it.region == Region.GLOBAL }
+        else -> state.accounts
+    }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ServiceCard(state) }
+        item { ConnectionBar(state) }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("全部") })
+                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("国内版") })
+                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text("国际版") })
+            }
+        }
 
         item {
             Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("账号", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     state.accounts.size.toString(),
                     style = MaterialTheme.typography.titleMedium,
@@ -232,36 +245,14 @@ private fun AccountsTab(state: AppState) {
             }
         }
 
-        if (state.accounts.isEmpty()) {
+        if (accounts.isEmpty()) {
             item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text("还没有账号", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "点右下角导入 JSON，或从上方授权登录。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                EmptyAccountsCard(
+                    filtered = filter != 0 && state.accounts.isNotEmpty(),
+                )
             }
         } else {
-            itemsIndexed(state.accounts, key = { _, account -> account.id }) { _, account ->
+            itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
                 AccountCard(
                     account = account,
                     active = state.active?.id == account.id,
@@ -274,50 +265,68 @@ private fun AccountsTab(state: AppState) {
     }
 }
 
+/** 长得像搜索框的连接条：一个圆角白底长条，点一下复制端点。 */
 @Composable
-private fun ServiceCard(state: AppState) {
+private fun ConnectionBar(state: AppState) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy("端点", ENDPOINT) },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(8.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.outline),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "127.0.0.1:8765/v1",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                Icons.Rounded.ContentCopy,
+                contentDescription = "复制端点",
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyAccountsCard(filtered: Boolean) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(9.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outline),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text("服务未启动", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "127.0.0.1:8765",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "账号可以先准备好；本地转发端点在下一版接入。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(
+            Modifier.fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Rounded.Person,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = { state.copy("端点", "http://127.0.0.1:8765/v1") },
-                    label = { Text("复制地址") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                )
-                AssistChip(
-                    onClick = { state.copy("密钥", state.apiKey) },
-                    label = { Text("复制密钥") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                )
-            }
+            Text(if (filtered) "这个版本没有账号" else "还没有账号", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (filtered) "切回「全部」看看。" else "点右下角导入 JSON，或从上方授权登录。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -336,14 +345,15 @@ private fun AccountCard(
         modifier = modifier.fillMaxWidth().clickable(onClick = onSelect),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = if (active) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
         Row(
-            Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp),
+            Modifier.padding(start = 14.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape)
+                Modifier.size(40.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -353,7 +363,7 @@ private fun AccountCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -363,14 +373,14 @@ private fun AccountCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (active) {
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
                                 "当前",
-                                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -386,7 +396,6 @@ private fun AccountCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (account.expiresAtMillis > 0L) {
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         expiryText(account),
                         style = MaterialTheme.typography.labelSmall,
@@ -403,7 +412,7 @@ private fun AccountCard(
                     Icons.Rounded.CheckCircle,
                     contentDescription = "当前账号",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             Box {
@@ -438,16 +447,17 @@ private fun EndpointTab(state: AppState) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
                 Column {
-                    SettingRow("端点", "http://127.0.0.1:8765/v1", mono = true) {
-                        state.copy("端点", "http://127.0.0.1:8765/v1")
+                    SettingRow("端点", ENDPOINT, mono = true) {
+                        state.copy("端点", ENDPOINT)
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingRow("密钥", state.apiKey, mono = true) {
@@ -507,12 +517,13 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
                 Column {
                     SettingRow(
@@ -522,7 +533,7 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                         onAction = onExport,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "0.4.0 · dev")
+                    SettingRow("版本", "0.4.1 · dev")
                 }
             }
         }
@@ -547,10 +558,11 @@ private fun SettingRow(
     onAction: (() -> Unit)? = null,
 ) {
     ListItem(
-        headlineContent = { Text(title) },
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) },
         supportingContent = {
             Text(
                 value,
+                style = MaterialTheme.typography.bodySmall,
                 fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             )
         },
