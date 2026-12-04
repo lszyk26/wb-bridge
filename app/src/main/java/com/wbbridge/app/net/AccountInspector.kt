@@ -26,8 +26,8 @@ object AccountInspector {
         val base = if (region == Region.GLOBAL) Wire.GLOBAL_BASE else "https://www.codebuddy.cn"
         val connection = (URL("$base/v2/billing/meter/get-user-resource").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 20_000
+            connectTimeout = 8_000
+            readTimeout = 12_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer ${account.accessToken}")
             setRequestProperty("Accept", "application/json")

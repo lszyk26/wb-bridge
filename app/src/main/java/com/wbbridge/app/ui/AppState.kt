@@ -76,18 +76,21 @@ class AppState(private val context: Context) {
     }
 
     /**
-     * 给没有年龄的账号补一次账单信息。
+     * 补账号状态和年龄。
      *
-     * 导入包里带 addedAt / create_time 的账号在解析时就有 since，不会发请求；
-     * 只有 App 里登录的账号（没有这些字段）才需要这一下。
+     * 导入包里带 addedAt / create_time 的账号已经有年龄，但 health 还是空的，
+     * 所以按 lastChecked 判断：12 小时内检查过的跳过，其余逐个拉一次账单。
+     * 顺序执行 + 间隔 250ms，避免一次导入几十个号时把上游打爆。
      */
     private fun enrichAccounts() {
         if (enriching) return
         enriching = true
         scope.launch {
             try {
+                val now = System.currentTimeMillis()
                 store.all().forEach { account ->
-                    if (account.since > 0L) return@forEach
+                    val fresh = account.lastChecked > 0L && now - account.lastChecked < 12 * 3600_000L
+                    if (fresh) return@forEach
                     val info = runCatching { AccountInspector.inspect(account) }.getOrNull() ?: return@forEach
                     val updated = account.copy(
                         since = info.since.takeIf { it > 0L } ?: account.since,
