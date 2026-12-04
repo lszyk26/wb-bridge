@@ -3,14 +3,26 @@ package com.wbbridge.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
+import com.wbbridge.app.account.Region
+import com.wbbridge.app.net.LoginClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
-/** UI 的唯一状态入口：账号、当前选中项、导入流程与提示。 */
+enum class LoginPhase { IDLE, STARTING, WAITING }
+
+/** UI 的唯一状态入口：账号、当前选中项、导入与登录流程。 */
 class AppState(private val context: Context) {
 
     private val store = AccountStore(context)
@@ -24,19 +36,33 @@ class AppState(private val context: Context) {
     val apiKey: String = store.apiKey()
 
     var showSettings by mutableStateOf(false)
+
     var importOpen by mutableStateOf(false)
     var draft by mutableStateOf("")
     var importError by mutableStateOf<String?>(null)
     var report by mutableStateOf<ImportSummary?>(null)
+
+    var loginOpen by mutableStateOf(false)
+    var loginRegion by mutableStateOf(Region.CN)
+    var loginPhase by mutableStateOf(LoginPhase.IDLE)
+    var loginError by mutableStateOf<String?>(null)
+    var loginUrl by mutableStateOf<String?>(null)
+
     var note by mutableStateOf<String?>(null)
     var pendingDelete by mutableStateOf<Account?>(null)
 
     data class ImportSummary(val added: Int, val updated: Int, val skipped: Int)
 
+    val loginWaiting: Boolean get() = loginPhase == LoginPhase.WAITING
+
     fun refresh() {
         accountsState = store.all()
         activeState = store.active()
     }
+
+    // ------------------------------------------------------------------ //
+    // 导入
+    // ------------------------------------------------------------------ //
 
     fun openImport() {
         importError = null
@@ -60,6 +86,109 @@ class AppState(private val context: Context) {
 
     fun exportText(): String = AccountJson.export(accounts)
 
+    // ------------------------------------------------------------------ //
+    // 授权登录
+    // ------------------------------------------------------------------ //
+
+    fun openLogin() {
+        loginError = null
+        loginUrl = null
+        loginPhase = LoginPhase.IDLE
+        loginOpen = true
+    }
+
+    fun closeLogin() {
+        loginOpen = false
+        loginPhase = LoginPhase.IDLE
+        loginUrl = null
+    }
+
+    suspend fun runLogin() {
+        if (loginPhase == LoginPhase.WAITING || loginPhase == LoginPhase.STARTING) return
+        loginError = null
+        loginPhase = LoginPhase.STARTING
+        val region = loginRegion
+
+        val session = try {
+            withContext(Dispatchers.IO) { LoginClient.start(region) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            loginError = e.message ?: "无法发起授权"
+            loginPhase = LoginPhase.IDLE
+            return
+        }
+
+        loginUrl = session.url
+        loginPhase = LoginPhase.WAITING
+        openBrowser(session.url)
+
+        val deadline = System.currentTimeMillis() + LOGIN_TIMEOUT_MS
+        while (currentCoroutineContext().isActive && System.currentTimeMillis() < deadline) {
+            delay(POLL_INTERVAL_MS)
+            val result = try {
+                withContext(Dispatchers.IO) { LoginClient.poll(session) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LoginClient.Poll.Pending
+            }
+            when (result) {
+                is LoginClient.Poll.Pending -> Unit
+                is LoginClient.Poll.Failed -> {
+                    loginError = result.message
+                    loginPhase = LoginPhase.IDLE
+                    return
+                }
+                is LoginClient.Poll.Done -> {
+                    addLoggedIn(region, result.credential)
+                    return
+                }
+            }
+        }
+
+        if (currentCoroutineContext().isActive) {
+            loginError = "授权超时，可以重试"
+            loginPhase = LoginPhase.IDLE
+        }
+    }
+
+    fun openBrowser(url: String?) {
+        if (url.isNullOrBlank()) return
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            loginError = "打开浏览器失败，可以复制链接手动打开"
+        }
+    }
+
+    private fun addLoggedIn(region: Region, credential: LoginClient.Credential) {
+        val account = Account(
+            id = "${region.name}:${credential.uid.take(8).ifBlank { credential.accessToken.hashCode().toString() }}",
+            region = region,
+            accessToken = credential.accessToken,
+            refreshToken = credential.refreshToken,
+            expiresAt = credential.expiresAt,
+            uid = credential.uid,
+            nickname = credential.nickname,
+            domain = credential.domain.ifBlank {
+                if (region == Region.GLOBAL) "www.workbuddy.ai" else "https://copilot.tencent.com"
+            },
+            source = "oauth",
+        )
+        store.merge(listOf(account))
+        store.setActive(account)
+        refresh()
+        loginPhase = LoginPhase.IDLE
+        loginUrl = null
+        loginOpen = false
+        note = "已添加 ${account.label}"
+    }
+
+    // ------------------------------------------------------------------ //
+
     fun select(account: Account) {
         store.setActive(account)
         refresh()
@@ -76,5 +205,10 @@ class AppState(private val context: Context) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
         note = "已复制$label"
+    }
+
+    companion object {
+        private const val POLL_INTERVAL_MS = 2_000L
+        private const val LOGIN_TIMEOUT_MS = 5 * 60_000L
     }
 }
