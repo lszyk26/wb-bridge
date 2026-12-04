@@ -51,6 +51,8 @@ data class Account(
     val lastChecked: Long = 0L,
     /** 上游账单里的主套餐名，例如 Free Plan Subscription / Pro Plan。 */
     val plan: String = "",
+    /** 最近一次真实对话探测的时间；0 表示从没验过，「可用」只认这个。 */
+    val probedAt: Long = 0L,
 ) {
     val label: String
         get() = nickname.ifBlank { uid.take(8) }.ifBlank { id.take(12) }
@@ -96,6 +98,7 @@ data class Account(
         put("restricted", restricted)
         put("lastChecked", lastChecked)
         put("plan", plan)
+        put("probedAt", probedAt)
     }
 
     companion object {
@@ -183,6 +186,7 @@ data class Account(
                 restricted = restricted,
                 lastChecked = obj.optLong("lastChecked", 0L),
                 plan = obj.optString("plan"),
+                probedAt = obj.optLong("probedAt", 0L),
             )
         }
 

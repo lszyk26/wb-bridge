@@ -21,6 +21,9 @@ object AccountKeeper {
     /** 启动后先等一会儿：刚打开 App 时 AppState 自己会补一轮，别重复打。 */
     private const val WARMUP_MS = 5 * 60_000L
 
+    /** 真实对话探测最多 12 小时一次：够发现被封，又不至于把号打得太频繁。 */
+    private const val PROBE_EVERY_MS = 12 * 3600_000L
+
     @Volatile
     private var running = false
 
@@ -44,23 +47,12 @@ object AccountKeeper {
                 val accounts = runCatching { store.all() }.getOrDefault(emptyList())
                 for (account in accounts) {
                     if (!running) break
-                    val info = runCatching { AccountInspector.inspect(account) }.getOrNull()
-                    if (info != null) {
-                        val updated = account.copy(
-                            since = info.since.takeIf { it > 0L } ?: account.since,
-                            health = info.health.ifBlank { account.health },
-                            plan = info.plan.ifBlank { account.plan },
-                            restricted = when (info.health) {
-                                "restricted" -> true
-                                "ok" -> false
-                                else -> account.restricted
-                            },
-                            lastChecked = if (info.health.isNotEmpty()) System.currentTimeMillis() else account.lastChecked,
-                        )
-                        if (updated != account) {
-                            runCatching { store.update(updated) }
-                            changed = true
-                        }
+                    val stale = account.probedAt == 0L ||
+                        System.currentTimeMillis() - account.probedAt > PROBE_EVERY_MS
+                    val updated = AccountVerifier.verify(account, probe = stale)
+                    if (updated != account) {
+                        runCatching { store.update(updated) }
+                        changed = true
                     }
                     runCatching { Thread.sleep(GAP_MS) }
                 }

@@ -12,8 +12,8 @@ import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.account.Region
-import com.wbbridge.app.net.AccountInspector
 import com.wbbridge.app.net.AccountKeeper
+import com.wbbridge.app.net.AccountVerifier
 import com.wbbridge.app.net.LoginClient
 import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.ServerService
@@ -96,11 +96,11 @@ class AppState(private val context: Context) {
     }
 
     /**
-     * 补账号状态和年龄。
+     * 补账号状态、套餐和年龄。
      *
-     * 导入包里带 addedAt / create_time 的账号已经有年龄，但 health 还是空的，
-     * 所以按 lastChecked 判断：12 小时内检查过的跳过，其余逐个拉一次账单。
-     * 顺序执行 + 间隔 250ms，避免一次导入几十个号时把上游打爆。
+     * 账单能补年龄和套餐，但证明不了「能用」——被封的号账单照样返回 200。
+     * 所以这里顺带打一次最小对话，12 小时内验过的跳过。
+     * 顺序执行 + 间隔 300ms，避免一次导入几十个号时把上游打爆。
      */
     private fun enrichAccounts() {
         if (enriching) return
@@ -108,25 +108,30 @@ class AppState(private val context: Context) {
         scope.launch {
             try {
                 val now = System.currentTimeMillis()
+                val activeId = store.active()?.id
                 store.all().forEach { account ->
-                    val fresh = account.lastChecked > 0L && now - account.lastChecked < 12 * 3600_000L
+                    val fresh = account.probedAt > 0L && now - account.probedAt < 12 * 3600_000L
                     if (fresh) return@forEach
-                    val info = runCatching { AccountInspector.inspect(account) }.getOrNull() ?: return@forEach
-                    val updated = account.copy(
-                        since = info.since.takeIf { it > 0L } ?: account.since,
-                        health = info.health.ifBlank { account.health },
-                        restricted = when (info.health) {
-                            "restricted" -> true
-                            "ok" -> false
-                            else -> account.restricted
-                        },
-                        lastChecked = if (info.health.isNotEmpty()) System.currentTimeMillis() else account.lastChecked,
-                    )
+                    // 打开 App 只验当前号和从没验过的；其余交给保活线程慢慢验，别一次打一堆对话。
+                    val probe = account.probedAt == 0L || account.id == activeId
+                    val updated = AccountVerifier.verify(account, probe = probe)
                     if (updated != account) {
                         store.update(updated)
                         withContext(Dispatchers.Main) { refresh() }
                     }
-                    delay(250)
+                    delay(300)
+                }
+                // 打开 App 时如果当前号已经不能用了，直接换一个，别等用户发请求才发现。
+                val activeNow = store.active()
+                if (activeNow != null && isDead(activeNow)) {
+                    val candidate = store.all().firstOrNull { it.id != activeNow.id && !it.expired && !isDead(it) }
+                    if (candidate != null) {
+                        store.setActive(candidate)
+                        withContext(Dispatchers.Main) {
+                            refresh()
+                            note = "当前账号不可用，已切到「${candidate.label}」"
+                        }
+                    }
                 }
             } finally {
                 enriching = false
@@ -171,40 +176,23 @@ class AppState(private val context: Context) {
             var unknown = 0
             for (account in incoming) {
                 val current = store.all().firstOrNull { it.id == account.id } ?: continue
-                val info = runCatching { AccountInspector.inspect(current) }.getOrNull()
-                when {
-                    info == null -> unknown++
-                    info.health == "ok" -> ok++
-                    info.health.isEmpty() -> unknown++
+                val updated = AccountVerifier.verify(current, probe = true)
+                when (updated.health) {
+                    "ok" -> ok++
+                    "unreachable", "error", "busy", "" -> unknown++
                     else -> bad++
                 }
-                if (info != null) {
-                    val updated = current.copy(
-                        since = info.since.takeIf { it > 0L } ?: current.since,
-                        health = info.health.ifBlank { current.health },
-                        plan = info.plan.ifBlank { current.plan },
-                        restricted = when (info.health) {
-                            "restricted" -> true
-                            "ok" -> false
-                            else -> current.restricted
-                        },
-                        lastChecked = if (info.health.isNotEmpty()) System.currentTimeMillis() else current.lastChecked,
-                    )
-                    if (updated != current) store.update(updated)
-                }
+                if (updated != current) store.update(updated)
                 withContext(Dispatchers.Main) { refresh() }
-                delay(250)
+                delay(300)
             }
 
-            // 当前账号明确不能用（登录失效 / 被限制 / 过期）才换，网络抖动不算。
+            // 当前账号明确不能用（登录失效 / 被限制 / 积分不足）才换，网络抖动不算。
             var switched: String? = null
             val activeNow = store.active()
-            val activeUsable = activeNow != null && !activeNow.expired &&
-                activeNow.health != "auth" && activeNow.health != "restricted"
+            val activeUsable = activeNow != null && !activeNow.expired && !isDead(activeNow)
             if (!activeUsable) {
-                val candidate = store.all().firstOrNull {
-                    !it.expired && it.health != "auth" && it.health != "restricted"
-                }
+                val candidate = store.all().firstOrNull { !it.expired && !isDead(it) }
                 if (candidate != null) {
                     store.setActive(candidate)
                     switched = candidate.label
@@ -218,6 +206,10 @@ class AppState(private val context: Context) {
             }
         }
     }
+
+    /** 明确不能用的状态；空 / 网络错误都不算。 */
+    private fun isDead(account: Account): Boolean =
+        account.health == "auth" || account.health == "restricted" || account.health == "credit"
 
     fun updateAutoStart(value: Boolean) {
         autoStart = value

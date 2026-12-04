@@ -54,6 +54,7 @@ class ServerService : Service() {
             apiKey = { store.apiKey() },
             account = { store.active() },
             onCall = { record -> CallLog.add(applicationContext, record) },
+            onAccountIssue = { health -> handleAccountIssue(health) },
         )
         if (!instance.start()) {
             ServerStatus.markStopped(ServerStatus.lastError ?: "端口 $SERVER_PORT 被占用")
@@ -70,6 +71,27 @@ class ServerService : Service() {
         Thread {
             store.active()?.let { account -> runCatching { ModelCatalog.list(account) } }
         }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * 上游说这个号不能用了：记下来，然后换一个能用的号接着服务。
+     * 换号只换「没有明确问题」的，别的号也可能一样被封。
+     */
+    private fun handleAccountIssue(health: String) {
+        val current = store.active() ?: return
+        store.update(
+            current.copy(
+                health = health,
+                restricted = health == "restricted",
+                lastChecked = System.currentTimeMillis(),
+            ),
+        )
+        val candidate = store.all().firstOrNull {
+            it.id != current.id && !it.expired &&
+                it.health != "auth" && it.health != "restricted" && it.health != "credit"
+        }
+        if (candidate != null) store.setActive(candidate)
+        AccountKeeper.onChanged?.invoke()
     }
 
     private fun stopServer() {

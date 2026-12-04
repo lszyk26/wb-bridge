@@ -566,7 +566,10 @@ private fun statusOf(account: Account): Pair<String, Color> = when {
     account.expired -> "已过期" to MaterialTheme.colorScheme.error
     account.restricted || account.health == "restricted" -> "受限" to MaterialTheme.colorScheme.error
     account.health == "auth" -> "登录失效" to MaterialTheme.colorScheme.error
-    else -> "正常" to MaterialTheme.colorScheme.primary
+    account.health == "credit" -> "积分不足" to MaterialTheme.colorScheme.error
+    // 「可用」只认真打通过一次对话；只拉过账单不算。
+    account.health == "ok" -> "可用" to MaterialTheme.colorScheme.primary
+    else -> "未验证" to MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 // ------------------------------------------------------------------ //

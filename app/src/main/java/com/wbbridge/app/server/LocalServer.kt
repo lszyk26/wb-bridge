@@ -2,6 +2,7 @@ package com.wbbridge.app.server
 
 import android.util.Log
 import com.wbbridge.app.account.Account
+import com.wbbridge.app.net.AccountProbe
 import com.wbbridge.app.net.ChatClient
 import com.wbbridge.app.net.ModelCatalog
 import org.json.JSONArray
@@ -30,6 +31,8 @@ class LocalServer(
     private val apiKey: () -> String,
     private val account: () -> Account?,
     private val onCall: (CallRecord) -> Unit = {},
+    /** 上游明确说这个号登录失效 / 被限制时回调，用来更新状态并换号。 */
+    private val onAccountIssue: (String) -> Unit = {},
 ) {
 
     private val running = AtomicBoolean(false)
@@ -196,7 +199,16 @@ class LocalServer(
                         detail = result.message.take(120),
                     ),
                 )
-                val code = if (result.status == 401) 401 else 502
+                val health = AccountProbe.healthOf(result.status, result.message)
+                if (health == "auth" || health == "restricted") onAccountIssue(health)
+                // 上游的状态码原样透给客户端，别一律折成 502：客户端要能看出是被限制了。
+                val code = when (result.status) {
+                    401 -> 401
+                    402 -> 402
+                    403 -> 403
+                    429 -> 429
+                    else -> 502
+                }
                 send(output, code, errorJson(result.message, "upstream_error"))
             }
             is ChatClient.Result.Ok -> {
