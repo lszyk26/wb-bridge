@@ -12,6 +12,8 @@ import java.net.URL
  *
  * 上游 `/v3/config` 同时返回 models 和 agents；真正能用的是 `cli` agent
  * 声明的那份清单与可服务行的交集，直接罗列 models 会混进客户端用不了的 id。
+ *
+ * 缓存按账号而不是按分区：同是国内版，不同账号的可用模型也可能不同。
  */
 object ModelCatalog {
 
@@ -19,23 +21,23 @@ object ModelCatalog {
 
     private var cached: List<String> = emptyList()
     private var cachedAt = 0L
-    private var cachedRegion: Region? = null
+    private var cachedKey: String? = null
 
     @Synchronized
     fun list(account: Account): List<String> {
         val now = System.currentTimeMillis()
-        if (cached.isNotEmpty() && cachedRegion == account.region && now - cachedAt < TTL_MS) {
+        if (cached.isNotEmpty() && cachedKey == account.id && now - cachedAt < TTL_MS) {
             return cached
         }
         return try {
             val fetched = fetch(account)
             cached = fetched
             cachedAt = now
-            cachedRegion = account.region
+            cachedKey = account.id
             fetched
         } catch (e: Exception) {
-            // 上游抖一下不该让客户端看不到模型：同一分区有旧缓存就先给旧的。
-            if (cached.isNotEmpty() && cachedRegion == account.region) cached else throw e
+            // 上游抖一下不该让客户端看不到模型：同一账号有旧缓存就先给旧的。
+            if (cached.isNotEmpty() && cachedKey == account.id) cached else throw e
         }
     }
 
@@ -58,8 +60,8 @@ object ModelCatalog {
             }
         }
 
-        val status: Int
-        val text: String
+        var status = 0
+        var text = ""
         try {
             status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
