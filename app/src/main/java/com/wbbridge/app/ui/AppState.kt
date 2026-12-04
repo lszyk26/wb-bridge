@@ -35,6 +35,7 @@ class AppState(private val context: Context) {
 
     val apiKey: String = store.apiKey()
 
+    var tab by mutableStateOf(0)
     var showSettings by mutableStateOf(false)
 
     var importOpen by mutableStateOf(false)

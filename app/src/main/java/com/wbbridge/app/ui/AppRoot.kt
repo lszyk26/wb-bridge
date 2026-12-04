@@ -5,13 +5,16 @@ package com.wbbridge.app.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,22 +24,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -44,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wbbridge.app.account.Account
+
+private val TABS = listOf("账号", "接口", "记录")
 
 @Composable
 fun AppRoot(state: AppState) {
@@ -79,7 +87,7 @@ fun AppRoot(state: AppState) {
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             if (state.showSettings) {
@@ -90,6 +98,9 @@ fun AppRoot(state: AppState) {
                             Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                         }
                     },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
                 )
             } else {
                 TopAppBar(
@@ -99,28 +110,66 @@ fun AppRoot(state: AppState) {
                             Icon(Icons.Rounded.Settings, contentDescription = "设置")
                         }
                     },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                )
+            }
+        },
+        bottomBar = {
+            if (!state.showSettings) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = state.tab == 0,
+                        onClick = { state.tab = 0 },
+                        icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                        label = { Text(TABS[0]) },
+                    )
+                    NavigationBarItem(
+                        selected = state.tab == 1,
+                        onClick = { state.tab = 1 },
+                        icon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
+                        label = { Text(TABS[1]) },
+                    )
+                    NavigationBarItem(
+                        selected = state.tab == 2,
+                        onClick = { state.tab = 2 },
+                        icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                        label = { Text(TABS[2]) },
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = state.tab == 0 && !state.showSettings,
+                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { state.openImport() },
+                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                    text = { Text("导入") },
                 )
             }
         },
     ) { padding ->
-        AnimatedContent(
-            targetState = state.showSettings,
-            transitionSpec = {
-                if (targetState) {
-                    (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { -it / 3 } + fadeOut())
-                } else {
-                    (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { it / 3 } + fadeOut())
-                }
-            },
-            label = "screen",
-        ) { settings ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                if (settings) {
-                    SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
-                } else {
-                    HomeScreen(state)
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (state.showSettings) {
+                SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
+            } else {
+                AnimatedContent(
+                    targetState = state.tab,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    },
+                    label = "tab",
+                ) { tab ->
+                    when (tab) {
+                        0 -> AccountsTab(state)
+                        1 -> EndpointTab(state)
+                        else -> RecordsTab()
+                    }
                 }
             }
         }
@@ -152,53 +201,122 @@ fun AppRoot(state: AppState) {
 }
 
 // ------------------------------------------------------------------ //
-// 首页
+// 账号
 // ------------------------------------------------------------------ //
 
 @Composable
-private fun HomeScreen(state: AppState) {
-    Column(Modifier.fillMaxSize()) {
-        if (state.accounts.isEmpty()) {
-            EmptyState(Modifier.weight(1f))
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun AccountsTab(state: AppState) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { ServiceCard(state) }
+
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                itemsIndexed(state.accounts, key = { _, account -> account.id }) { _, account ->
-                    AccountCard(
-                        account = account,
-                        active = state.active?.id == account.id,
-                        onSelect = { state.select(account) },
-                        onDelete = { state.pendingDelete = account },
-                        modifier = Modifier.animateItem(),
-                    )
+                Text("账号", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    state.accounts.size.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { state.openLogin() }) {
+                    Text("授权登录")
                 }
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilledTonalButton(
-                onClick = { state.openLogin() },
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("授权登录")
+        if (state.accounts.isEmpty()) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text("还没有账号", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "点右下角导入 JSON，或从上方授权登录。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
-            Button(
-                onClick = { state.openImport() },
-                modifier = Modifier.weight(1f).height(56.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("导入")
+        } else {
+            itemsIndexed(state.accounts, key = { _, account -> account.id }) { _, account ->
+                AccountCard(
+                    account = account,
+                    active = state.active?.id == account.id,
+                    onSelect = { state.select(account) },
+                    onDelete = { state.pendingDelete = account },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServiceCard(state: AppState) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(9.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outline),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("服务未启动", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "127.0.0.1:8765",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "账号可以先准备好；本地转发端点在下一版接入。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { state.copy("端点", "http://127.0.0.1:8765/v1") },
+                    label = { Text("复制地址") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                )
+                AssistChip(
+                    onClick = { state.copy("密钥", state.apiKey) },
+                    label = { Text("复制密钥") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                )
             }
         }
     }
@@ -212,53 +330,53 @@ private fun AccountCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container by animateColorAsState(
-        targetValue = if (active) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        label = "cardColor",
-    )
-    val checkScale by animateFloatAsState(if (active) 1f else 0f, label = "checkScale")
+    var menuOpen by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onSelect),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = container),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = if (active) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(
-                    if (active) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                ),
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     account.label.take(1).uppercase(),
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (active) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    account.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        account.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (active) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                "当前",
+                                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "${account.region.label} · ${account.uid.ifBlank { "—" }}",
@@ -280,51 +398,100 @@ private fun AccountCard(
                     )
                 }
             }
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = if (active) "当前账号" else null,
-                modifier = Modifier.size(20.dp).scale(checkScale),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onDelete) {
+            if (active) {
                 Icon(
-                    Icons.Rounded.DeleteOutline,
-                    contentDescription = "删除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = "当前账号",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
                 )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "更多",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("删除") },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                    )
+                }
             }
         }
     }
 }
 
+// ------------------------------------------------------------------ //
+// 接口
+// ------------------------------------------------------------------ //
+
 @Composable
-private fun EmptyState(modifier: Modifier = Modifier) {
+private fun EndpointTab(state: AppState) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column {
+                    SettingRow("端点", "http://127.0.0.1:8765/v1", mono = true) {
+                        state.copy("端点", "http://127.0.0.1:8765/v1")
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingRow("密钥", state.apiKey, mono = true) {
+                        state.copy("密钥", state.apiKey)
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingRow("端口", "8765")
+                }
+            }
+        }
+        item {
+            Text(
+                "客户端填 baseUrl 和 apiKey 即可。本地转发端点还没接入，下一版可调用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ //
+// 记录
+// ------------------------------------------------------------------ //
+
+@Composable
+private fun RecordsTab() {
     Column(
-        modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Surface(
-            modifier = Modifier.size(96.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.Person,
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text("还没有账号", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(6.dp))
+        Icon(
+            Icons.Rounded.History,
+            contentDescription = null,
+            modifier = Modifier.size(44.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("还没有调用记录", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
         Text(
-            "导入 JSON，或用浏览器授权一次。",
-            style = MaterialTheme.typography.bodyMedium,
+            "端点接入后，这里会列出模型、tokens 与积分消耗。",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -345,27 +512,17 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
         item {
             Card(
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             ) {
                 Column {
-                    SettingRow("端点", "http://127.0.0.1:8765/v1", mono = true) {
-                        state.copy("端点", "http://127.0.0.1:8765/v1")
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("密钥", state.apiKey, mono = true) {
-                        state.copy("密钥", state.apiKey)
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("端口", "8765")
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "0.3.0 · dev")
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingRow(
                         title = "账号备份",
                         value = "导出为 JSON（含明文 token）",
                         icon = Icons.Rounded.FileDownload,
                         onAction = onExport,
                     )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingRow("版本", "0.4.0 · dev")
                 }
             }
         }
