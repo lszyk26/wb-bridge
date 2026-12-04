@@ -11,14 +11,15 @@ enum class Region(val label: String, val slug: String) {
     companion object {
         fun parse(raw: String?, fallback: Region = CN): Region =
             when (raw?.trim()?.lowercase().orEmpty()) {
-                "global", "intl", "international" -> GLOBAL
-                "cn", "china", "domestic" -> CN
+                "global", "intl", "international", "overseas" -> GLOBAL
+                "cn", "china", "domestic", "mainland" -> CN
                 else -> fallback
             }
 
+        /** 传 URL、host 或路径都行，只看里面有没有国际版域名。 */
         fun ofDomain(domain: String?): Region {
             val value = domain?.trim()?.lowercase().orEmpty()
-            return if (value == "workbuddy.ai" || value.endsWith(".workbuddy.ai")) GLOBAL else CN
+            return if (value.contains("workbuddy.ai")) GLOBAL else CN
         }
     }
 }
@@ -67,12 +68,31 @@ data class Account(
     }
 
     companion object {
-        fun fromJson(obj: JSONObject, hint: Region? = null): Account? {
-            val token = obj.firstString("accessToken", "access_token", "token")
+        /** 可能装 token 的键；大小写、下划线、连字符写法都认。 */
+        private val TOKEN_KEYS = arrayOf(
+            "accessToken", "access_token", "access-token",
+            "token", "authorization", "auth", "credential",
+        )
+
+        private val DOMAIN_KEYS = arrayOf(
+            "domain", "host", "baseUrl", "base_url", "apiBase", "api_base", "endpoint",
+        )
+
+        private val UID_KEYS = arrayOf(
+            "uid", "userId", "user_id", "sub", "accountId", "account_id",
+            "uin", "openId", "open_id",
+        )
+
+        /**
+         * 从任意形状的对象里抠一个账号出来。字段名不区分大小写，token 允许带
+         * `Bearer ` 前缀；uid / 过期时间缺了就翻 JWT payload。
+         */
+        fun fromJson(obj: JSONObject, hint: Region? = null, keyHint: String? = null): Account? {
+            val token = obj.firstString(*TOKEN_KEYS).stripBearer()
             // 泛解析会碰到很多普通字段，太短的值不当成 token，避免把计数、名字之类收进来。
             if (token.length < 20) return null
 
-            val domain = obj.firstString("domain", "host")
+            val domain = hostOf(obj.firstString(*DOMAIN_KEYS))
             val region = when {
                 obj.has("region") -> Region.parse(obj.optString("region"), hint ?: Region.ofDomain(domain))
                 domain.isNotBlank() -> Region.ofDomain(domain)
@@ -80,15 +100,18 @@ data class Account(
             }
 
             val claims = Jwt.claims(token)
-            val uid = obj.firstString("uid", "userId", "user_id", "sub")
+            val uid = obj.firstString(*UID_KEYS)
                 .ifBlank { claims?.optString("sub").orEmpty() }
-            val storedExpiry = obj.optLong(
-                "expiresAt",
-                obj.optLong("expires_at", obj.optLong("expiry", 0L)),
+                .ifBlank { keyHint.orEmpty() }
+            val expiresAt = obj.firstLong(
+                "expiresAt", "expires_at", "expireAt", "expire_at",
+                "expiry", "expireTime", "expire_time", "expires",
+            ).takeIf { it > 0L } ?: (claims?.optLong("exp", 0L) ?: 0L)
+            val nickname = obj.firstString(
+                "nickname", "nickName", "name", "displayName", "display_name",
+                "userName", "user_name", "email",
             )
-            val expiresAt = if (storedExpiry > 0L) storedExpiry else (claims?.optLong("exp", 0L) ?: 0L)
-            val nickname = obj.firstString("nickname", "name", "displayName", "display_name")
-            val enterprise = obj.firstString("enterpriseId", "enterprise_id", "entId")
+            val enterprise = obj.firstString("enterpriseId", "enterprise_id", "entId", "tenantId", "tenant_id")
             val id = obj.firstString("id", "accountId", "account_id").ifBlank {
                 if (uid.isNotBlank()) "${region.name}:${uid.take(8)}" else "${region.name}:${token.hashCode()}"
             }
@@ -97,7 +120,7 @@ data class Account(
                 id = id,
                 region = region,
                 accessToken = token,
-                refreshToken = obj.firstString("refreshToken", "refresh_token"),
+                refreshToken = obj.firstString("refreshToken", "refresh_token").stripBearer(),
                 expiresAt = expiresAt,
                 uid = uid,
                 nickname = nickname,
@@ -112,9 +135,45 @@ data class Account(
 
         fun expiryFromToken(token: String): Long = Jwt.claims(token)?.optLong("exp", 0L) ?: 0L
 
-        private fun JSONObject.firstString(vararg keys: String): String =
-            keys.firstNotNullOfOrNull { key -> optString(key).trim().takeIf { it.isNotEmpty() } }.orEmpty()
+        private fun hostOf(raw: String): String {
+            var value = raw.trim()
+            if (value.isEmpty()) return ""
+            val scheme = value.indexOf("://")
+            if (scheme >= 0) value = value.substring(scheme + 3)
+            return value.substringBefore('/').substringBefore('?').substringBefore('#').trim()
+        }
+
+        /** 先按给定名字取，取不到再忽略大小写扫一遍。 */
+        private fun JSONObject.firstString(vararg keys: String): String {
+            for (key in keys) {
+                val value = optString(key).trim()
+                if (value.isNotEmpty()) return value
+            }
+            val wanted = keys.mapTo(HashSet()) { it.lowercase() }
+            val names = keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                if (name.trim().lowercase() !in wanted) continue
+                val value = optString(name).trim()
+                if (value.isNotEmpty()) return value
+            }
+            return ""
+        }
+
+        private fun JSONObject.firstLong(vararg keys: String): Long {
+            for (key in keys) {
+                val value = optLong(key, 0L)
+                if (value > 0L) return value
+            }
+            return 0L
+        }
     }
+}
+
+/** `Authorization: Bearer xxx` 里的值只留 token 本身。 */
+internal fun String.stripBearer(): String {
+    val value = trim()
+    return if (value.startsWith("Bearer ", ignoreCase = true)) value.substring(7).trim() else value
 }
 
 /** 从 JWT 里补 uid / 过期时间；解不开就当没有。 */

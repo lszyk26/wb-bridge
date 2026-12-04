@@ -39,7 +39,7 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
             Text("导入账号", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(6.dp))
             Text(
-                "粘贴 JSON，或从文件读取。任意层级、纯 token 数组都能识别。",
+                "粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
