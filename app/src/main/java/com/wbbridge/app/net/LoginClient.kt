@@ -137,7 +137,7 @@ object LoginClient {
         }
         return try {
             if (body != null) {
-                doOutput = true
+                connection.doOutput = true
                 OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
             }
             val stream = if (connection.responseCode in 200..299) {

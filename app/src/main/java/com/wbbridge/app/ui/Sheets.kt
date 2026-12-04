@@ -1,6 +1,7 @@
 package com.wbbridge.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,13 +22,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.wbbridge.app.account.Region
 import kotlinx.coroutines.launch
 
@@ -150,11 +151,11 @@ fun SecondaryButton(
 
 @Composable
 private fun RegionChip(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val background by androidx.compose.animation.animateColorAsState(
+    val background by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
         label = "chipBg",
     )
-    val foreground by androidx.compose.animation.animateColorAsState(
+    val foreground by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
         label = "chipFg",
     )
