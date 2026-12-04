@@ -12,13 +12,12 @@ android {
         applicationId = "com.wbbridge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     // 开发签名固定为仓库里的 dev-keystore.p12。
     // CI 的 runner 每次都是新的，默认 debug 签名每次都会变，装不上覆盖包。
-    // 发布前换成自己的 jks（用 keystore.properties 或本地文件提供）。
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("dev-keystore.p12")
@@ -60,6 +59,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

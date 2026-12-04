@@ -69,19 +69,22 @@ class AppState(private val context: Context) {
         importOpen = true
     }
 
-    /** 粘贴框和文件选择器共用同一条路径：先填进 [draft]，再走这里解析。 */
-    fun submitImport() {
+    /**
+     * 粘贴框和文件选择器共用同一条路径：先填进 [draft]，再走这里解析。
+     * 返回 true 时由调用方负责关闭浮层，这样关闭动作能带上动画。
+     */
+    fun submitImport(): Boolean {
         val parsed = AccountJson.parse(draft)
         parsed.fatal?.let {
             importError = it
-            return
+            return false
         }
         val merged = store.merge(parsed.accounts)
         refresh()
         report = ImportSummary(merged.added, merged.updated, parsed.skipped)
         draft = ""
         importError = null
-        importOpen = false
+        return true
     }
 
     fun exportText(): String = AccountJson.export(accounts)

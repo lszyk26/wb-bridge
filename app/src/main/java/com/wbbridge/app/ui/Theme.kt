@@ -1,102 +1,91 @@
 package com.wbbridge.app.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-// 纸、墨、朱：只有这三个颜色。强调色只给“当前账号”和主操作，其余全部是墨与纸。
-private val Paper = Color(0xFFF4F1EA)
-private val Ink = Color(0xFF12100E)
-private val Vermilion = Color(0xFFD8402A)
-
-private val Light = lightColorScheme(
-    primary = Vermilion,
+// Android 12+ 直接用系统取色（Material You），旧系统退到一套墨绿种子色。
+private val FallbackLight = lightColorScheme(
+    primary = Color(0xFF006A60),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFF7DED8),
-    onPrimaryContainer = Color(0xFF4A130B),
-    secondary = Ink,
-    onSecondary = Paper,
-    background = Paper,
-    onBackground = Ink,
-    surface = Color(0xFFFBF9F4),
-    onSurface = Ink,
-    surfaceVariant = Color(0xFFEDE8DE),
-    onSurfaceVariant = Color(0xFF6B645C),
-    outline = Color(0xFFB9B1A4),
-    outlineVariant = Color(0xFFD9D3C7),
-    error = Color(0xFFB3261E),
+    primaryContainer = Color(0xFF74F8E5),
+    onPrimaryContainer = Color(0xFF00201C),
+    secondary = Color(0xFF4A635F),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFCCE8E2),
+    onSecondaryContainer = Color(0xFF05201C),
+    tertiary = Color(0xFF456179),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFCCE5FF),
+    onTertiaryContainer = Color(0xFF001E31),
+    background = Color(0xFFFAFDFB),
+    onBackground = Color(0xFF191C1B),
+    surface = Color(0xFFFAFDFB),
+    onSurface = Color(0xFF191C1B),
+    surfaceVariant = Color(0xFFDAE5E1),
+    onSurfaceVariant = Color(0xFF3F4947),
+    outline = Color(0xFF6F7977),
+    outlineVariant = Color(0xFFBEC9C6),
+    error = Color(0xFFBA1A1A),
     onError = Color.White,
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFFFF6B52),
-    onPrimary = Color(0xFF3B0A02),
-    primaryContainer = Color(0xFF5A160B),
-    onPrimaryContainer = Color(0xFFFFDAD3),
-    secondary = Color(0xFFF2EEE6),
-    onSecondary = Color(0xFF1A1714),
-    background = Color(0xFF12100E),
-    onBackground = Color(0xFFF2EEE6),
-    surface = Color(0xFF181512),
-    onSurface = Color(0xFFF2EEE6),
-    surfaceVariant = Color(0xFF24201B),
-    onSurfaceVariant = Color(0xFFA79F94),
-    outline = Color(0xFF6E665C),
-    outlineVariant = Color(0xFF2C2721),
+private val FallbackDark = darkColorScheme(
+    primary = Color(0xFF53DBC9),
+    onPrimary = Color(0xFF003731),
+    primaryContainer = Color(0xFF005048),
+    onPrimaryContainer = Color(0xFF74F8E5),
+    secondary = Color(0xFFB0CCC6),
+    onSecondary = Color(0xFF1B3531),
+    secondaryContainer = Color(0xFF324B47),
+    onSecondaryContainer = Color(0xFFCCE8E2),
+    tertiary = Color(0xFFACCAE5),
+    onTertiary = Color(0xFF143349),
+    tertiaryContainer = Color(0xFF2C4A60),
+    onTertiaryContainer = Color(0xFFCCE5FF),
+    background = Color(0xFF191C1B),
+    onBackground = Color(0xFFE0E3E1),
+    surface = Color(0xFF191C1B),
+    onSurface = Color(0xFFE0E3E1),
+    surfaceVariant = Color(0xFF3F4947),
+    onSurfaceVariant = Color(0xFFBEC9C6),
+    outline = Color(0xFF889391),
+    outlineVariant = Color(0xFF3F4947),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
 )
 
-private val WbTypography = Typography(
-    displaySmall = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
-        letterSpacing = (-1.1).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 23.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.6).sp,
-    ),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 0.1.sp),
-    labelSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.5.sp,
-    ),
-)
-
-// 直角一点，容器就不像模板卡片。
+// MD3 的大圆角：卡片和浮层明显比上一版圆。
 private val WbShapes = Shapes(
-    extraSmall = RoundedCornerShape(3.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
 fun WbTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val scheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> FallbackDark
+        else -> FallbackLight
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        typography = WbTypography,
+        colorScheme = scheme,
         shapes = WbShapes,
         content = content,
     )
