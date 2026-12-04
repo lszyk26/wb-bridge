@@ -32,6 +32,14 @@ android {
     }
 }
 
+// Kotlin 默认跟 Gradle 的 JDK（21）走，Java 这边是 17，两者不一致会让
+// :app:compileDebugKotlin 直接失败。显式对齐到 17。
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
