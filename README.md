@@ -2,168 +2,175 @@
 
 [![build](https://github.com/lszyk26/wb-bridge/actions/workflows/build.yml/badge.svg)](https://github.com/lszyk26/wb-bridge/actions/workflows/build.yml)
 
-将 WorkBuddy（国内版 / 国际版）账号接入任意 OpenAI 兼容客户端的 Android 应用。
+An Android app that bridges your WorkBuddy (China / Global) account to any OpenAI-compatible client.
 
-应用在手机本地启动一个仅监听回环地址的转发端点，客户端把 `baseUrl` 指向该端点即可使用，
-无需 Root，无需电脑中转，无需修改客户端。
+The app runs a forwarding endpoint bound to the loopback interface on your phone. Point your client's `baseUrl`
+at it and you are done. No root, no desktop relay, no client modifications.
 
-当前版本：0.11.0
+Latest version: 0.12.0
 
-本项目为非官方工具，与腾讯、WorkBuddy 无任何关联。使用前请阅读「合规与免责」。
+This is an unofficial project. It is not affiliated with Tencent or WorkBuddy. Read
+[Compliance and disclaimer](#compliance-and-disclaimer) before use.
 
-## 目录
+English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-- [功能](#功能)
-- [运行要求](#运行要求)
-- [安装](#安装)
-- [使用步骤](#使用步骤)
-- [客户端配置示例](#客户端配置示例)
-- [界面说明](#界面说明)
-- [账号 JSON 格式](#账号-json-格式)
-- [常见问题与报错处理](#常见问题与报错处理)
-- [数据与隐私](#数据与隐私)
-- [已知限制](#已知限制)
-- [构建](#构建)
-- [合规与免责](#合规与免责)
-- [许可](#许可)
-- [打赏](#打赏)
+## Contents
 
-## 功能
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Usage](#usage)
+- [Client configuration](#client-configuration)
+- [Interface overview](#interface-overview)
+- [Account JSON format](#account-json-format)
+- [Troubleshooting](#troubleshooting)
+- [Data and privacy](#data-and-privacy)
+- [Known limitations](#known-limitations)
+- [Build](#build)
+- [Compliance and disclaimer](#compliance-and-disclaimer)
+- [License](#license)
+- [Donation](#donation)
 
-- 账号导入：支持任意 JSON 结构，递归识别 token，不要求固定字段名与层级
-- 授权登录：国内版 / 国际版分别走官方授权页，回调后自动入库
-- 多账号管理：状态检测（可用 / 受限 / 登录失效 / 积分不足 / 未验证）、老号与新号标识
-- 导入即测：导入后自动验证账号是否真的可用，当前账号不可用时自动切换
-- 账号保活：每 30 分钟检查一次，掉线可及时发现
-- 本地端点：`/v1/models` 与 `/v1/chat/completions`，流式原样透传，非流式自动聚合
-- 调用记录：模型、输入输出 tokens、耗时、上游返回的积分、失败原因，支持查看详情
-- 模型过滤：按账号套餐过滤，免费账号不显示 Pro 专属模型
-- 界面：Material 3，英文 / 中文 / 日文（默认英文），六套固定强调色，支持启动时自动开启端点
+## Features
 
-## 运行要求
+- Account import: accepts any JSON structure; tokens are located recursively, no fixed schema required
+- Sign-in: official authorization page for both realms, the account is stored when you return
+- Multi-account: status (Available / Restricted / Signed out / No credits / Unverified), old or new account label
+- Verify on import: every imported account is tested with a real request; the active account switches automatically when it becomes unusable
+- Keep-alive: accounts are checked every 30 minutes
+- Local endpoint: `/v1/models` and `/v1/chat/completions`; streams are passed through unchanged, non-stream requests are aggregated
+- Call log: model, input and output tokens, latency, credits returned by upstream, failure reason, detail view
+- Model filter: Pro-only models are hidden for free plans
+- Interface: Material 3, six fixed accent colors, optional start on launch, English / Chinese / Japanese
 
-- Android 8.0（API 26）及以上
-- 客户端与 WB Bridge 运行在同一台设备（端点仅监听 `127.0.0.1`）
-- 首次使用需要网络连接
+## Requirements
 
-## 安装
+- Android 8.0 (API 26) or later
+- The client runs on the same device; the endpoint listens on `127.0.0.1` only
+- Network access on first use
 
-官方下载地址：
+## Install
 
-- <https://dl.0lt.top/wb-bridge.apk>（推荐，下载文件名自动带版本号）
-- <https://github.com/lszyk26/wb-bridge/releases>（备用，含历史版本）
+Official downloads:
 
-签名固定，已安装旧版可直接覆盖安装。若提示「签名不一致」，卸载旧版后重新安装。
+- <https://dl.0lt.top/wb-bridge.apk> (recommended; the saved file name carries the version)
+- <https://github.com/lszyk26/wb-bridge/releases> (mirror, includes older builds)
 
-## 使用步骤
+The signing key is fixed, so a new build installs over the previous one. If Android reports a signature
+mismatch, uninstall the old build first.
 
-### 第一步：准备账号
+## Usage
 
-二选一：
+### Step 1: Add an account
 
-1. 导入：点击右下角「导入」，粘贴 JSON 或从文件读取。格式不限，详见「账号 JSON 格式」。
-2. 授权登录：点击「授权登录」，选择国内版或国际版，在浏览器完成登录后返回应用。
+Choose one:
 
-导入完成后会自动测试账号：能否连接、登录是否有效、套餐类型都会在这时确定，
-测试结果显示在账号卡片上。
+1. Import: tap Import, paste JSON or pick a file. Any structure is accepted; see [Account JSON format](#account-json-format).
+2. Sign in: tap Sign in, choose China or Global, complete the login in the browser and return to the app.
 
-### 第二步：选择账号
+Imported accounts are verified immediately: connectivity, session validity and plan type are determined at this
+point, and the result is shown on the account card.
 
-账号卡片显示四项关键信息：
+### Step 2: Select an account
 
-- 状态：可用 / 受限 / 登录失效 / 积分不足 / 未验证
-- 版本：国内版 / 国际版
-- 账号年龄：老号（30 天以上）/ 新号 / 未知
-- 有效期：剩余天数
+Each card shows four things:
 
-点击卡片切换当前账号。当前账号不可用时，应用会自动切换到其他可用账号。
+- Status: Available / Restricted / Signed out / No credits / Unverified
+- Realm: China / Global
+- Account age: old (30 days or more) / new / unknown
+- Expiry: remaining days
 
-### 第三步：开启端点
+Tap a card to make it the active account. If the active account is unusable, the app switches to another
+usable account automatically.
 
-进入「接口」页，打开开关。通知栏会出现一条常驻通知，表示端点正在运行。
+### Step 3: Start the endpoint
 
-建议在「设置」中打开「启动时自动开启」，此后每次启动应用端点会自动就绪。
+Open the Endpoint tab and turn the switch on. A persistent notification confirms that the endpoint is running.
 
-### 第四步：配置客户端
+Enable "Start on launch" in Settings to have the endpoint ready every time the app starts.
 
-在客户端中新建一个 OpenAI 兼容提供商，填入两项：
+### Step 4: Configure the client
 
-| 字段 | 值 |
+Create an OpenAI-compatible provider in your client and fill in two fields:
+
+| Field | Value |
 | --- | --- |
 | Base URL | `http://127.0.0.1:8765/v1` |
-| API Key | 「接口」页显示的 `wb-` 开头的密钥 |
+| API key | the `wb-` key shown on the Endpoint tab |
 
-模型列表由应用从上游实时拉取，只显示当前账号可用的模型。
+The model list is fetched from upstream and contains only the models your account can use.
 
-### 第五步：验证
+### Step 5: Verify
 
-在客户端点击「测试连接」，能拉到模型列表即表示链路正常。
+Tap "Test connection" in the client. A model list means the chain works.
 
-也可以直接用 curl 验证：
+You can also verify with curl:
 
 ```bash
 curl http://127.0.0.1:8765/v1/models \
-  -H "Authorization: Bearer wb-你的密钥"
+  -H "Authorization: Bearer wb-your-key"
 ```
 
-发起一次对话：
+Send a message:
 
 ```bash
 curl http://127.0.0.1:8765/v1/chat/completions \
-  -H "Authorization: Bearer wb-你的密钥" \
+  -H "Authorization: Bearer wb-your-key" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "deepseek-v4.1-flash",
     "stream": false,
-    "messages": [{"role": "user", "content": "你好"}]
+    "messages": [{"role": "user", "content": "Hello"}]
   }'
 ```
 
-Python（openai 官方 SDK）：
+Python (official openai SDK):
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="wb-你的密钥")
+client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="wb-your-key")
 resp = client.chat.completions.create(
     model="deepseek-v4.1-flash",
-    messages=[{"role": "user", "content": "你好"}],
+    messages=[{"role": "user", "content": "Hello"}],
 )
 print(resp.choices[0].message.content)
 ```
 
-### 第六步：查看记录
+### Step 6: Review the log
 
-每次对话结束，「记录」页会新增一条记录，包含模型、输入输出 tokens、耗时、
-上游返回的积分与账号。点击记录可查看完整详情；失败的调用会给出完整错误原因。
+Every conversation adds a record to the Records tab: model, input and output tokens, latency, credits returned
+by upstream and the account used. Tap a record for full details; failed calls include the complete error message.
 
-## 客户端配置示例
+## Client configuration
 
-Cherry Studio、ChatBox、NextChat 等客户端的配置方式一致：
+Cherry Studio, ChatBox, NextChat and similar clients are configured the same way:
 
-1. 添加提供商，类型选择 OpenAI
-2. Base URL 填 `http://127.0.0.1:8765/v1`
-3. API Key 填应用「接口」页的密钥
-4. 刷新模型列表，选择一个模型
-5. 发送测试消息
+1. Add a provider and choose OpenAI as the type
+2. Base URL: `http://127.0.0.1:8765/v1`
+3. API key: the key shown on the Endpoint tab
+4. Refresh the model list and pick a model
+5. Send a test message
 
-注意：Base URL 必须包含 `/v1`；部分客户端会自动补全 `/v1`，请以实际请求路径为准。
+The Base URL must include `/v1`. Some clients append `/v1` themselves; check the actual request path if the
+connection test fails.
 
-## 界面说明
+## Interface overview
 
-- 账号：账号列表、状态、导入、授权登录、切换当前账号
-- 接口：端点开关、端点地址、密钥、请求计数
-- 记录：调用记录与汇总
-- 设置：启动时自动开启、强调色、账号导出、版本信息
+- Accounts: account list, status, import, sign-in, active account
+- Endpoint: switch, address, key, request counter
+- Records: call log and summary
+- Settings: language, start on launch, accent color, account export, version
 
-## 账号 JSON 格式
+## Account JSON format
 
-导入不要求固定格式：整份文档会被递归扫描，任意层级出现 token 即识别为一个账号。
+No fixed format is required. The whole document is scanned recursively; any token found at any depth becomes
+an account.
 
-以下写法均可直接导入：
+All of the following import correctly:
 
 ```json
-{ "version": 1, "accounts": [ { "region": "cn", "nickname": "演示号", "accessToken": "eyJhbGciOi..." } ] }
+{ "version": 1, "accounts": [ { "region": "cn", "nickname": "demo", "accessToken": "eyJhbGciOi..." } ] }
 ```
 
 ```json
@@ -178,55 +185,57 @@ Cherry Studio、ChatBox、NextChat 等客户端的配置方式一致：
 ["eyJ...", "eyJ..."]
 ```
 
-识别规则：
+Recognition rules:
 
-- token 字段名：`accessToken` / `access_token` / `token` / `authorization` / `auth` / `credential`，大小写不敏感，自动去除 `Bearer ` 前缀
-- 纯 JWT、被转义一层的 JSON、NDJSON、甚至一行 `Authorization` 头都能识别
-- 分区：`region` 字段优先，其次 `domain` / `baseUrl`，最后使用导入时选择的分区
-- `uid` 与过期时间缺失时从 JWT payload 读取；`{"10086": {...}}` 这类 map 会把 key 当作 uid
-- 同一分区同一 uid 视为更新，不重复新增
+- Token field names: `accessToken` / `access_token` / `token` / `authorization` / `auth` / `credential`, case-insensitive, with an optional `Bearer ` prefix
+- Raw JWTs, JSON escaped one level, NDJSON, and even a pasted `Authorization` header are recognized
+- Realm: the `region` field wins, then `domain` / `baseUrl`, then the realm selected at import time
+- Missing `uid` and expiry are read from the JWT payload; for maps like `{"10086": {...}}` the key is used as `uid`
+- The same realm and `uid` updates the existing account instead of adding a duplicate
 
-导出文件包含明文 token，请妥善保管，不要提交到仓库或发送到聊天工具。
+Exported files contain plaintext tokens. Keep them private and never commit them or paste them into chat.
 
-## 常见问题与报错处理
+## Troubleshooting
 
-| 现象 | 原因 | 处理 |
+| Symptom | Cause | Fix |
 | --- | --- | --- |
-| 客户端提示 `401 invalid api key` | 密钥不一致 | 重新复制「接口」页的密钥，确认没有多余空格 |
-| 客户端提示「账号登录已失效，请重新授权」 | token 过期或被踢下线 | 到账号页重新授权登录 |
-| `403 账号存在异常行为，已被限制使用` | 上游风控限制该账号 | 本地无法解除，请更换账号或前往官方申诉 |
-| `402 积分不足` | 账号额度用尽 | 更换账号、等待额度重置或升级套餐 |
-| `429 请求过于频繁` | 并发过高 | 降低并发或稍后重试 |
-| `502 上游服务异常` | 上游故障 | 稍后重试 |
-| `502 连接上游失败` | 手机网络异常或代理拦截 | 检查网络，关闭代理后重试 |
-| 拉不到模型列表 | 未选择账号、账号不可用、上游改版 | 先确认账号状态为「可用」；仍失败则更新到最新版本 |
-| 客户端连不上 `127.0.0.1:8765` | 端点未开启、进程被系统清理、端口被占用 | 打开端点开关；在电池设置中允许后台运行；重启设备 |
-| 安装提示「签名不一致」 | 与已安装版本签名不同 | 卸载旧版后重新安装 |
-| 记录中积分显示 `—` | 上游未返回积分字段 | 正常现象，不代表免费 |
-| 账号状态显示「未验证」 | 尚未成功完成一次真实对话 | 发送一次对话，或重新导入账号 |
-| 流式回答中途中断 | 网络切换或上游超时 | 重试；长回答期间保持应用在前台 |
+| Client reports `401 invalid api key` | Key mismatch | Copy the key from the Endpoint tab again; make sure there are no extra spaces |
+| Client reports "Session expired. Sign in again." | Token expired or invalidated | Sign in again on the Accounts tab |
+| `403 账号存在异常行为，已被限制使用` | The upstream risk system restricted the account | Cannot be lifted locally; switch accounts or appeal through official channels |
+| `402` / "No credits" | The account is out of credits | Switch accounts, wait for the quota to reset, or upgrade the plan |
+| `429` / "Too many requests" | Concurrency too high | Lower concurrency or retry later |
+| `502` / "Upstream service error" | Upstream failure | Retry later |
+| `502` / "Cannot reach upstream" | Network issue or a proxy intercepting traffic | Check the network, disable the proxy and retry |
+| Model list is empty | No account selected, account unusable, or upstream changed | Confirm the account status is Available; update the app if it still fails |
+| Client cannot connect to `127.0.0.1:8765` | Endpoint stopped, process killed, or port in use | Turn the endpoint on; allow background running in battery settings; restart the device |
+| Install fails with "signature mismatch" | Different signing key than the installed build | Uninstall the old build, then install again |
+| Credits show `—` in a record | Upstream did not return a credit value | Expected; it does not mean the call was free |
+| Account status shows "Unverified" | No successful real request yet | Send a message, or import the account again |
+| Streaming reply stops midway | Network switch or upstream timeout | Retry; keep the app in the foreground for long answers |
 
-排查顺序建议：先确认账号状态是否为「可用」，再核对客户端密钥，最后查看记录中的错误详情。
-记录详情包含上游返回的完整错误信息，是定位问题最快的入口。
+Suggested order: confirm the account status is Available, then check the client key, then read the error detail
+in the record. The record detail contains the complete upstream error message, which is the fastest way to
+identify the problem.
 
-## 数据与隐私
+## Data and privacy
 
-- 账号 token 仅保存在应用私有目录（`filesDir/accounts/`），不会上传到任何服务器
-- 端点仅监听 `127.0.0.1`，并校验 `Host` 头，阻止 DNS rebinding
-- 导出文件包含明文 token，请自行保管
-- 仓库内的 `dev-keystore.p12` 是开发签名密钥，密码公开，仅用于保证连续构建可以覆盖安装
-- 请只从上述官方地址下载安装包
+- Account tokens are stored only in the app's private directory (`filesDir/accounts/`) and are never uploaded
+- The endpoint listens on `127.0.0.1` only and validates the `Host` header to block DNS rebinding
+- Exported files contain plaintext tokens; handle them accordingly
+- `dev-keystore.p12` in this repository is a development signing key with a public password, used only so that
+  consecutive builds can install over each other
+- Download the APK only from the official addresses listed above
 
-## 已知限制
+## Known limitations
 
-- 暂不支持 token 自动刷新，登录失效后需要重新授权
-- 端点仅对本机开放，暂不支持局域网访问
-- 依赖 WorkBuddy 客户端的私有接口，上游改版可能导致功能失效
-- 后台存活受系统电池策略影响，建议将应用加入电池白名单
+- Token refresh is not implemented; an expired session requires signing in again
+- The endpoint is loopback-only; LAN access is not supported yet
+- The app depends on the private WorkBuddy client API; upstream changes may break it
+- Background survival depends on the system battery policy; consider whitelisting the app
 
-## 构建
+## Build
 
-环境要求：
+Requirements:
 
 - JDK 21
 - Android SDK 35
@@ -236,24 +245,25 @@ Cherry Studio、ChatBox、NextChat 等客户端的配置方式一致：
 gradle :app:assembleDebug
 ```
 
-持续集成：推送到 `main` 后自动构建、发布 Release、同步下载站并发送构建结果邮件。
+Continuous integration: pushing to `main` builds the APK, publishes a release, syncs the download server and
+sends a build result email.
 
-## 合规与免责
+## Compliance and disclaimer
 
-- 本项目仅用于驱动使用者本人的账号，不提供账号、额度或绕过付费的能力
-- 依赖 WorkBuddy 客户端的私有接口，不是官方 API，稳定性无保证
-- 使用可能违反服务条款，账号受限或封禁的风险由使用者自行承担
-- 与腾讯、WorkBuddy 无任何关联，未获得其授权或认可
+- This project only drives the user's own accounts. It does not provide accounts, credits, or any way to bypass payment
+- It relies on the private WorkBuddy client API, not an official API, and comes with no stability guarantee
+- Use may violate the terms of service; any restriction or ban is at your own risk
+- Not affiliated with, endorsed by, or authorized by Tencent or WorkBuddy
 
-## 许可
+## License
 
-MIT，详见 [LICENSE](./LICENSE)。
+MIT. See [LICENSE](./LICENSE).
 
-协议层参考并部分移植自 [xc3qaq/WorkBuddy-Hub-Android](https://github.com/xc3qaq/WorkBuddy-Hub-Android)（MIT），
-详见 [NOTICE](./NOTICE)。
+The protocol layer references and partially ports [xc3qaq/WorkBuddy-Hub-Android](https://github.com/xc3qaq/WorkBuddy-Hub-Android) (MIT).
+See [NOTICE](./NOTICE).
 
-## 打赏
+## Donation
 
-如果这个项目对你有帮助，可以扫码支持后续开发。
+If this project helps you, you can support further development.
 
-![打赏](https://www.langpan.cn/view.php/8b4fe2a556820ec78123e35a41a964d6.png)
+![Donation](https://www.langpan.cn/view.php/8b4fe2a556820ec78123e35a41a964d6.png)
