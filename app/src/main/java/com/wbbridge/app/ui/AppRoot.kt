@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wbbridge.app.BuildConfig
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
 import com.wbbridge.app.server.SERVER_BASE_URL
@@ -581,7 +582,7 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                         onAction = onExport,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "0.6.0 · dev")
+                    SettingRow("版本", "${BuildConfig.VERSION_NAME} · dev")
                 }
             }
         }
