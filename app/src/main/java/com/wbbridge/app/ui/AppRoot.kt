@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -66,8 +67,13 @@ import androidx.compose.ui.unit.dp
 import com.wbbridge.app.BuildConfig
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
+import com.wbbridge.app.server.CallLog
+import com.wbbridge.app.server.CallRecord
 import com.wbbridge.app.server.SERVER_BASE_URL
 import com.wbbridge.app.server.ServerStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val TABS = listOf("账号", "接口", "记录")
 
@@ -534,28 +540,141 @@ private fun AccountCard(
 
 @Composable
 private fun RecordsTab() {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val context = LocalContext.current
+    val records = CallLog.records
+    if (records.isEmpty()) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                Icons.Rounded.History,
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text("还没有调用记录", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "在客户端里发一次对话，这里就会出现模型、tokens 与积分消耗。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            Icons.Rounded.History,
-            contentDescription = null,
-            modifier = Modifier.size(44.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text("还没有调用记录", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
+        item { RecordsSummary(records) { CallLog.clear(context) } }
+        items(records) { record -> RecordCard(record) }
+    }
+}
+
+@Composable
+private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
+    val tokens = records.sumOf { it.totalTokens }
+    val credits = records.sumOf { it.credits }
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("调用记录", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onClear) { Text("清空") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                RecordStat(records.size.toString(), "次")
+                RecordStat(formatTokens(tokens), "tokens")
+                RecordStat(if (credits > 0) String.format(Locale.US, "%.2f", credits) else "0", "积分")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordStat(value: String, label: String) {
+    Column {
+        Text(value, style = MaterialTheme.typography.titleMedium)
         Text(
-            "端点接入后，这里会列出模型、tokens 与积分消耗。",
-            style = MaterialTheme.typography.bodySmall,
+            label,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
     }
 }
+
+@Composable
+private fun RecordCard(record: CallRecord) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    record.model.ifBlank { "未知模型" },
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    formatTime(record.at),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (record.ok) {
+                        "${formatTokens(record.prompt)} in · ${formatTokens(record.completion)} out"
+                    } else {
+                        "失败 · ${record.detail.ifBlank { "上游错误" }}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (record.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (record.ok) {
+                    Text(
+                        if (record.credits > 0) String.format(Locale.US, "%.2f 积分", record.credits) else "免费",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${record.account.ifBlank { "—" }} · ${formatDuration(record.durationMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private val RECORD_TIME = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+
+private fun formatTime(at: Long): String = RECORD_TIME.format(Date(at))
+
+private fun formatTokens(value: Int): String = String.format(Locale.US, "%,d", value)
+
+private fun formatDuration(ms: Long): String =
+    if (ms < 1000) "${ms}ms" else String.format(Locale.US, "%.1fs", ms / 1000.0)
 
 // ------------------------------------------------------------------ //
 // 设置
