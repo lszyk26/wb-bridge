@@ -6,11 +6,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,7 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -91,27 +106,44 @@ fun AppRoot(state: AppState) {
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            if (state.showSettings) {
-                TopAppBar(
-                    title = { Text("设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = {
+            TopAppBar(
+                title = {
+                    Crossfade(
+                        targetState = state.showSettings,
+                        animationSpec = tween(240, easing = LinearOutSlowInEasing),
+                        label = "title",
+                    ) { settings ->
+                        Text(
+                            if (settings) "设置" else "WB Bridge",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    AnimatedVisibility(
+                        visible = state.showSettings,
+                        enter = fadeIn(tween(220)) + expandHorizontally(tween(260, easing = LinearOutSlowInEasing)),
+                        exit = fadeOut(tween(140)) + shrinkHorizontally(tween(200, easing = FastOutLinearInEasing)),
+                    ) {
                         IconButton(onClick = { state.showSettings = false }) {
                             Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
-            } else {
-                TopAppBar(
-                    title = { Text("WB Bridge", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
-                    actions = {
+                    }
+                },
+                actions = {
+                    AnimatedVisibility(
+                        visible = !state.showSettings,
+                        enter = fadeIn(tween(220)) + expandHorizontally(tween(260, easing = LinearOutSlowInEasing)),
+                        exit = fadeOut(tween(140)) + shrinkHorizontally(tween(200, easing = FastOutLinearInEasing)),
+                    ) {
                         IconButton(onClick = { state.showSettings = true }) {
                             Icon(Icons.Rounded.Settings, contentDescription = "设置")
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
-            }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
         },
         bottomBar = {
             if (!state.showSettings) {
@@ -140,8 +172,8 @@ fun AppRoot(state: AppState) {
         floatingActionButton = {
             AnimatedVisibility(
                 visible = state.tab == 0 && !state.showSettings,
-                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
-                exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                enter = scaleIn(tween(280, easing = LinearOutSlowInEasing), initialScale = 0.7f) + fadeIn(tween(220)),
+                exit = scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.8f) + fadeOut(tween(140)),
             ) {
                 ExtendedFloatingActionButton(
                     onClick = { state.openImport() },
@@ -152,22 +184,23 @@ fun AppRoot(state: AppState) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (state.showSettings) {
-                SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
-            } else {
-                AnimatedContent(
-                    targetState = state.tab,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.97f, animationSpec = tween(200)) + fadeIn(tween(160))) togetherWith
-                            (scaleOut(targetScale = 1.01f, animationSpec = tween(140)) + fadeOut(tween(120)))
-                    },
-                    label = "tab",
-                ) { tab ->
-                    when (tab) {
-                        0 -> AccountsTab(state)
-                        1 -> EndpointTab(state)
-                        else -> RecordsTab()
+            AnimatedContent(
+                targetState = state.showSettings,
+                transitionSpec = {
+                    if (targetState) {
+                        (slideInHorizontally(tween(340, easing = LinearOutSlowInEasing)) { it / 4 } + fadeIn(tween(260))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutLinearInEasing)) { -it / 8 } + fadeOut(tween(180)))
+                    } else {
+                        (slideInHorizontally(tween(340, easing = LinearOutSlowInEasing)) { -it / 4 } + fadeIn(tween(260))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutLinearInEasing)) { it / 8 } + fadeOut(tween(180)))
                     }
+                },
+                label = "screen",
+            ) { settings ->
+                if (settings) {
+                    SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
+                } else {
+                    Tabs(state)
                 }
             }
         }
@@ -195,6 +228,30 @@ fun AppRoot(state: AppState) {
                 state.pendingDelete = null
             },
         )
+    }
+}
+
+@Composable
+private fun Tabs(state: AppState) {
+    AnimatedContent(
+        targetState = state.tab,
+        transitionSpec = {
+            val forward = targetState > initialState
+            val enter = slideInHorizontally(tween(320, easing = LinearOutSlowInEasing)) {
+                if (forward) it / 6 else -it / 6
+            } + fadeIn(tween(280))
+            val exit = slideOutHorizontally(tween(220, easing = FastOutLinearInEasing)) {
+                if (forward) -it / 8 else it / 8
+            } + fadeOut(tween(180))
+            enter togetherWith exit
+        },
+        label = "tab",
+    ) { tab ->
+        when (tab) {
+            0 -> AccountsTab(state)
+            1 -> EndpointTab(state)
+            else -> RecordsTab()
+        }
     }
 }
 
@@ -246,10 +303,9 @@ private fun AccountsTab(state: AppState) {
         }
 
         if (accounts.isEmpty()) {
-            item {
-                EmptyAccountsCard(
-                    filtered = filter != 0 && state.accounts.isNotEmpty(),
-                )
+            item(key = "empty") {
+                EmptyAccountsCard(filtered = filter != 0 && state.accounts.isNotEmpty())
+                    .let { }
             }
         } else {
             itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
@@ -258,14 +314,17 @@ private fun AccountsTab(state: AppState) {
                     active = state.active?.id == account.id,
                     onSelect = { state.select(account) },
                     onDelete = { state.pendingDelete = account },
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(260, easing = LinearOutSlowInEasing),
+                        placementSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                        fadeOutSpec = tween(200, easing = FastOutLinearInEasing),
+                    ),
                 )
             }
         }
     }
 }
 
-/** 长得像搜索框的连接条：一个圆角白底长条，点一下复制端点。 */
 @Composable
 private fun ConnectionBar(state: AppState) {
     Surface(
@@ -341,12 +400,33 @@ private fun AccountCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
+    val borderColor by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(280, easing = LinearOutSlowInEasing),
+        label = "borderColor",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (active) 1.5.dp else 0.dp,
+        animationSpec = tween(280, easing = LinearOutSlowInEasing),
+        label = "borderWidth",
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+        label = "checkScale",
+    )
+    val checkAlpha by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(220),
+        label = "checkAlpha",
+    )
+
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onSelect),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = if (active) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null,
     ) {
         Row(
             Modifier.padding(start = 14.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
@@ -372,18 +452,24 @@ private fun AccountCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (active) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                "当前",
-                                Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
+                    AnimatedVisibility(
+                        visible = active,
+                        enter = fadeIn(tween(220)) + scaleIn(tween(240, easing = LinearOutSlowInEasing), initialScale = 0.8f),
+                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.8f),
+                    ) {
+                        Row {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                Text(
+                                    "当前",
+                                    Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
                         }
                     }
                 }
@@ -407,14 +493,12 @@ private fun AccountCard(
                     )
                 }
             }
-            if (active) {
-                Icon(
-                    Icons.Rounded.CheckCircle,
-                    contentDescription = "当前账号",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Icon(
+                Icons.Rounded.CheckCircle,
+                contentDescription = if (active) "当前账号" else null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp).scale(checkScale).alpha(checkAlpha),
+            )
             Box {
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -533,7 +617,7 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                         onAction = onExport,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "0.4.1 · dev")
+                    SettingRow("版本", "0.5.0 · dev")
                 }
             }
         }

@@ -61,19 +61,11 @@ class AppState(private val context: Context) {
         activeState = store.active()
     }
 
-    // ------------------------------------------------------------------ //
-    // 导入
-    // ------------------------------------------------------------------ //
-
     fun openImport() {
         importError = null
         importOpen = true
     }
 
-    /**
-     * 粘贴框和文件选择器共用同一条路径：先填进 [draft]，再走这里解析。
-     * 返回 true 时由调用方负责关闭浮层，这样关闭动作能带上动画。
-     */
     fun submitImport(): Boolean {
         val parsed = AccountJson.parse(draft)
         parsed.fatal?.let {
@@ -89,10 +81,6 @@ class AppState(private val context: Context) {
     }
 
     fun exportText(): String = AccountJson.export(accounts)
-
-    // ------------------------------------------------------------------ //
-    // 授权登录
-    // ------------------------------------------------------------------ //
 
     fun openLogin() {
         loginError = null
@@ -190,8 +178,6 @@ class AppState(private val context: Context) {
         loginOpen = false
         note = "已添加 ${account.label}"
     }
-
-    // ------------------------------------------------------------------ //
 
     fun select(account: Account) {
         store.setActive(account)
