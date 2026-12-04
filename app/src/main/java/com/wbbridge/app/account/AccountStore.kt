@@ -71,6 +71,13 @@ class AccountStore(context: Context) {
         }
     }
 
+    /** 进 App 就自动拉起本地端点。默认关，用户自己在设置里开。 */
+    fun autoStart(): Boolean = prefs.getBoolean(KEY_AUTO_START, false)
+
+    fun setAutoStart(value: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_START, value).apply()
+    }
+
     /** 端点密钥一次生成、长期不变，写进客户端配置后不用再改。 */
     fun apiKey(): String {
         prefs.getString(KEY_API, null)?.takeIf { it.isNotBlank() }?.let { return it }
@@ -95,7 +102,17 @@ class AccountStore(context: Context) {
     private fun write(region: Region, accounts: List<Account>) {
         val array = JSONArray()
         accounts.forEach { array.put(it.toJson()) }
-        runCatching { file(region).writeText(array.toString()) }
+        val target = file(region)
+        // 保活线程会隔一会儿就改一次账号，写一半被读到就会当成空文件。
+        // 先写临时文件再改名，读的人要么看到旧的，要么看到新的。
+        runCatching {
+            val temp = File(target.parentFile, target.name + ".tmp")
+            temp.writeText(array.toString())
+            if (!temp.renameTo(target)) {
+                target.writeText(array.toString())
+                temp.delete()
+            }
+        }
     }
 
     companion object {
@@ -103,5 +120,6 @@ class AccountStore(context: Context) {
         const val KEY_API = "api-key"
         private const val KEY_REGION = "active-region"
         private const val KEY_ACTIVE = "active-account"
+        private const val KEY_AUTO_START = "auto-start"
     }
 }

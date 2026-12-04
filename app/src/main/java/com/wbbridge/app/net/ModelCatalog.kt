@@ -26,18 +26,20 @@ object ModelCatalog {
     @Synchronized
     fun list(account: Account): List<String> {
         val now = System.currentTimeMillis()
-        if (cached.isNotEmpty() && cachedKey == account.id && now - cachedAt < TTL_MS) {
+        // 套餐决定能看到哪些模型，所以缓存键要带上 plan。
+        val key = account.id + "|" + account.plan
+        if (cached.isNotEmpty() && cachedKey == key && now - cachedAt < TTL_MS) {
             return cached
         }
         return try {
             val fetched = fetch(account)
             cached = fetched
             cachedAt = now
-            cachedKey = account.id
+            cachedKey = key
             fetched
         } catch (e: Exception) {
             // 上游抖一下不该让客户端看不到模型：同一账号有旧缓存就先给旧的。
-            if (cached.isNotEmpty() && cachedKey == account.id) cached else throw e
+            if (cached.isNotEmpty() && cachedKey == key) cached else throw e
         }
     }
 
@@ -76,10 +78,10 @@ object ModelCatalog {
         if (status !in 200..299) {
             throw IllegalStateException("HTTP $status ${text.take(120)}".trim())
         }
-        return parse(text)
+        return parse(text, account.isPro)
     }
 
-    fun parse(text: String): List<String> {
+    fun parse(text: String, isPro: Boolean = true): List<String> {
         val root = JSONObject(text)
         if (root.has("code") && root.optInt("code") != 0) {
             throw IllegalStateException(root.optString("msg").ifBlank { "上游 code=${root.optInt("code")}" })
@@ -106,7 +108,19 @@ object ModelCatalog {
             if (row.optInt("maxInputTokens", 0) <= 0 || row.optInt("maxOutputTokens", 0) <= 0) continue
             usable.add(id)
         }
-        val result = cli.filter { it in usable }.distinct()
+        // 付费墙里的模型，免费号调了也是 402，干脆不列给客户端。
+        val paywalled = HashSet<String>()
+        if (!isPro) {
+            val tiers = data.optJSONArray("modelTiers") ?: JSONArray()
+            for (i in 0 until tiers.length()) {
+                val tier = tiers.optJSONObject(i) ?: continue
+                if (!tier.optBoolean("enabled", true)) continue
+                if (tier.optString("accessMode") != "paywall") continue
+                val ids = tier.optJSONArray("modelIds") ?: continue
+                for (j in 0 until ids.length()) paywalled.add(ids.optString(j))
+            }
+        }
+        val result = cli.filter { it in usable && it !in paywalled }.distinct()
         if (result.isEmpty()) throw IllegalStateException("模型目录为空")
         return result
     }

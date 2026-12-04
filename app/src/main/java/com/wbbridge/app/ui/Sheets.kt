@@ -196,6 +196,16 @@ fun ReportDialog(summary: AppState.ImportSummary, onDismiss: () -> Unit) {
         append("新增 ${summary.added} 个，更新 ${summary.updated} 个")
         if (summary.skipped > 0) append("，跳过 ${summary.skipped} 个重复项")
         append("。")
+        when {
+            summary.testing -> append("\n\n正在测试这些账号能不能用…")
+            summary.ok + summary.bad + summary.unknown > 0 -> {
+                append("\n\n测试结果：${summary.ok} 个可用")
+                if (summary.bad > 0) append("，${summary.bad} 个不可用")
+                if (summary.unknown > 0) append("，${summary.unknown} 个没测通")
+                append("。")
+                summary.switchedTo?.let { append("\n当前账号不可用，已切到「$it」。") }
+            }
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

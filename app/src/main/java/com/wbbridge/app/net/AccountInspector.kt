@@ -19,7 +19,7 @@ import java.util.TimeZone
  */
 object AccountInspector {
 
-    data class Info(val since: Long, val health: String, val message: String = "")
+    data class Info(val since: Long, val health: String, val message: String = "", val plan: String = "")
 
     fun inspect(account: Account): Info {
         val region = account.region
@@ -78,14 +78,21 @@ object AccountInspector {
         val data = root.optJSONObject("data")?.optJSONObject("Response")?.optJSONObject("Data")
         val accounts = data?.optJSONArray("Accounts") ?: JSONArray()
         var earliest = Long.MAX_VALUE
+        var plan = ""
         for (i in 0 until accounts.length()) {
             val row = accounts.optJSONObject(i) ?: continue
             val create = row.optLong("CreateTime", 0L)
             if (create in MIN_TIME..(System.currentTimeMillis() + 86_400_000L)) {
                 earliest = minOf(earliest, create)
             }
+            // 主套餐优先取名字里带 Plan 的；Bonus Pack 之类只是赠额，不代表套餐档位。
+            val name = row.optString("PackageName").trim()
+            if (name.isNotEmpty()) {
+                if (plan.isEmpty()) plan = name
+                else if (!plan.contains("plan", true) && name.contains("plan", true)) plan = name
+            }
         }
-        return Info(if (earliest == Long.MAX_VALUE) 0L else earliest, "ok")
+        return Info(if (earliest == Long.MAX_VALUE) 0L else earliest, "ok", "", plan)
     }
 
     private fun format(date: Date): String =

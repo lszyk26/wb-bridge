@@ -13,6 +13,7 @@ import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.account.Region
 import com.wbbridge.app.net.AccountInspector
+import com.wbbridge.app.net.AccountKeeper
 import com.wbbridge.app.net.LoginClient
 import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.ServerService
@@ -60,13 +61,32 @@ class AppState(private val context: Context) {
     var note by mutableStateOf<String?>(null)
     var pendingDelete by mutableStateOf<Account?>(null)
 
+    /** 设置项：进 App 就自动拉起本地端点。 */
+    var autoStart by mutableStateOf(store.autoStart())
+        private set
+
     // 所有属性初始化完之后再跑：enrich 是异步的，但 refresh() 要用到上面的状态。
     init {
         CallLog.load(context)
         enrichAccounts()
+        // 账号保活：App 活着的时候每半小时探一遍，掉线的能早点发现。
+        AccountKeeper.onChanged = { scope.launch(Dispatchers.Main) { refresh() } }
+        AccountKeeper.start(context)
+        if (autoStart && store.active() != null && !ServerStatus.running) startServer()
     }
 
-    data class ImportSummary(val added: Int, val updated: Int, val skipped: Int)
+    data class ImportSummary(
+        val added: Int,
+        val updated: Int,
+        val skipped: Int,
+        /** 导入后是否还在测试账号。 */
+        val testing: Boolean = false,
+        val ok: Int = 0,
+        val bad: Int = 0,
+        val unknown: Int = 0,
+        /** 当前账号不能用时，自动切到了谁。 */
+        val switchedTo: String? = null,
+    )
 
     val loginWaiting: Boolean get() = loginPhase == LoginPhase.WAITING
 
@@ -127,10 +147,81 @@ class AppState(private val context: Context) {
         }
         val merged = store.merge(parsed.accounts)
         refresh()
-        report = ImportSummary(merged.added, merged.updated, parsed.skipped)
+        report = ImportSummary(
+            added = merged.added,
+            updated = merged.updated,
+            skipped = parsed.skipped,
+            testing = parsed.accounts.isNotEmpty(),
+        )
         draft = ""
         importError = null
+        // 导入完立刻验一遍：能不能用、是免费还是 Pro，都在这时候定下来。
+        if (parsed.accounts.isNotEmpty()) testAccounts(parsed.accounts)
         return true
+    }
+
+    /**
+     * 导入后逐个测试账号：拉一次账单（不消耗积分），拿到 health / 套餐 / 账号年龄。
+     * 全部测完再看当前账号还能不能用，不能用就换一个能用的。
+     */
+    private fun testAccounts(incoming: List<Account>) {
+        scope.launch {
+            var ok = 0
+            var bad = 0
+            var unknown = 0
+            for (account in incoming) {
+                val current = store.all().firstOrNull { it.id == account.id } ?: continue
+                val info = runCatching { AccountInspector.inspect(current) }.getOrNull()
+                when {
+                    info == null -> unknown++
+                    info.health == "ok" -> ok++
+                    info.health.isEmpty() -> unknown++
+                    else -> bad++
+                }
+                if (info != null) {
+                    val updated = current.copy(
+                        since = info.since.takeIf { it > 0L } ?: current.since,
+                        health = info.health.ifBlank { current.health },
+                        plan = info.plan.ifBlank { current.plan },
+                        restricted = when (info.health) {
+                            "restricted" -> true
+                            "ok" -> false
+                            else -> current.restricted
+                        },
+                        lastChecked = if (info.health.isNotEmpty()) System.currentTimeMillis() else current.lastChecked,
+                    )
+                    if (updated != current) store.update(updated)
+                }
+                withContext(Dispatchers.Main) { refresh() }
+                delay(250)
+            }
+
+            // 当前账号明确不能用（登录失效 / 被限制 / 过期）才换，网络抖动不算。
+            var switched: String? = null
+            val activeNow = store.active()
+            val activeUsable = activeNow != null && !activeNow.expired &&
+                activeNow.health != "auth" && activeNow.health != "restricted"
+            if (!activeUsable) {
+                val candidate = store.all().firstOrNull {
+                    !it.expired && it.health != "auth" && it.health != "restricted"
+                }
+                if (candidate != null) {
+                    store.setActive(candidate)
+                    switched = candidate.label
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                refresh()
+                report = report?.copy(testing = false, ok = ok, bad = bad, unknown = unknown, switchedTo = switched)
+                if (switched != null) note = "当前账号不可用，已切到「$switched」"
+            }
+        }
+    }
+
+    fun updateAutoStart(value: Boolean) {
+        autoStart = value
+        store.setAutoStart(value)
     }
 
     fun exportText(): String = AccountJson.export(accounts)

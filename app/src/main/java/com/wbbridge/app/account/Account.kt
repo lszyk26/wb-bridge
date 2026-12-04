@@ -49,6 +49,8 @@ data class Account(
     val health: String = "",
     val restricted: Boolean = false,
     val lastChecked: Long = 0L,
+    /** 上游账单里的主套餐名，例如 Free Plan Subscription / Pro Plan。 */
+    val plan: String = "",
 ) {
     val label: String
         get() = nickname.ifBlank { uid.take(8) }.ifBlank { id.take(12) }
@@ -70,6 +72,14 @@ data class Account(
 
     val isOld: Boolean get() = ageDays >= 30L
 
+    /** 付费套餐才解锁 Pro 模型；判断不了就当免费版（少列模型，不会多列）。 */
+    val isPro: Boolean
+        get() {
+            val value = plan.lowercase()
+            if (value.isBlank()) return false
+            return listOf("pro", "plus", "team", "enterprise", "business", "ultra").any { value.contains(it) }
+        }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("region", region.slug)
@@ -85,6 +95,7 @@ data class Account(
         put("health", health)
         put("restricted", restricted)
         put("lastChecked", lastChecked)
+        put("plan", plan)
     }
 
     companion object {
@@ -171,6 +182,7 @@ data class Account(
                 health = health,
                 restricted = restricted,
                 lastChecked = obj.optLong("lastChecked", 0L),
+                plan = obj.optString("plan"),
             )
         }
 

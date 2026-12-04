@@ -608,7 +608,10 @@ private fun RecordsTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { RecordsSummary(records) { CallLog.clear(context) } }
-        items(records) { record -> RecordCard(record) }
+        records.groupBy { DAY_FORMAT.format(Date(it.at)) }.forEach { (day, rows) ->
+            item(key = "day-$day") { DayHeader(dayLabel(day)) }
+            items(rows) { record -> RecordCard(record) }
+        }
     }
 }
 
@@ -622,34 +625,47 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("调用记录", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onClear) { Text("清空") }
+                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                    Text("清空")
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                RecordStat(records.size.toString(), "次调用")
-                RecordStat(formatTokens(tokens), "tokens")
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp)) {
+                RecordStat("调用", records.size.toString(), Modifier.weight(1f))
+                RecordStat("tokens", formatTokens(tokens), Modifier.weight(1f))
                 RecordStat(
-                    if (credits.isEmpty()) "—" else formatCreditNumber(credits.sum()),
                     "积分",
+                    if (credits.isEmpty()) "—" else formatCreditNumber(credits.sum()),
+                    Modifier.weight(1f),
                 )
             }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(10.dp))
             Text(
-                "积分只统计上游返回了数字的调用；没返回就显示 —，不计入合计。",
-                style = MaterialTheme.typography.labelSmall,
+                "积分按上游返回的数字统计，没返回就显示 —，不计入合计。",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp),
             )
         }
     }
 }
 
 @Composable
-private fun RecordStat(value: String, label: String) {
-    Column {
-        Text(value, style = MaterialTheme.typography.titleMedium)
+private fun RecordStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(1.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -659,28 +675,42 @@ private fun RecordStat(value: String, label: String) {
 }
 
 @Composable
+private fun DayHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
 private fun RecordCard(record: CallRecord) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            // 三行两列：左边是内容，右边是数字。行距固定，左右各自对齐，
+            // 不靠空格和「·」去凑位置。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     record.model.ifBlank { "未知模型" },
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.width(12.dp))
                 Text(
                     formatTime(record.at),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (record.ok) {
@@ -688,33 +718,56 @@ private fun RecordCard(record: CallRecord) {
                     } else {
                         "失败 · ${record.detail.ifBlank { "上游错误" }}"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (record.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (record.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (record.ok) {
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         record.credits?.let { "${formatCreditNumber(it)} 积分" } ?: "积分 —",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "${record.account.ifBlank { "—" }} · ${formatDuration(record.durationMs)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    record.account.ifBlank { "—" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    formatDuration(record.durationMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 private val RECORD_TIME = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+private val DAY_FORMAT = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 
 private fun formatTime(at: Long): String = RECORD_TIME.format(Date(at))
+
+private fun dayLabel(key: String): String {
+    val today = DAY_FORMAT.format(Date())
+    val yesterday = DAY_FORMAT.format(Date(System.currentTimeMillis() - 86_400_000L))
+    return when (key) {
+        today -> "今天"
+        yesterday -> "昨天"
+        else -> key.substring(5)
+    }
+}
 
 private fun formatTokens(value: Int): String = String.format(Locale.US, "%,d", value)
 
@@ -743,6 +796,13 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
                 Column {
+                    SettingSwitchRow(
+                        title = "启动时自动开启",
+                        value = "打开 App 就启动本地端点",
+                        checked = state.autoStart,
+                        onCheckedChange = state::updateAutoStart,
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingRow(
                         title = "账号备份",
                         value = "导出为 JSON（含明文 token）",
@@ -764,6 +824,20 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    value: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) },
+        supportingContent = { Text(value, style = MaterialTheme.typography.bodySmall) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+    )
 }
 
 @Composable

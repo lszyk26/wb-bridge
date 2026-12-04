@@ -12,6 +12,7 @@ import android.os.IBinder
 import com.wbbridge.app.MainActivity
 import com.wbbridge.app.R
 import com.wbbridge.app.account.AccountStore
+import com.wbbridge.app.net.AccountKeeper
 import com.wbbridge.app.net.ModelCatalog
 
 /**
@@ -30,6 +31,8 @@ class ServerService : Service() {
         store = AccountStore(this)
         CallLog.load(this)
         ensureChannel()
+        // 端点常驻时顺手保活：定时探一遍账号，掉线的能早点发现。
+        AccountKeeper.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
