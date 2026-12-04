@@ -123,15 +123,16 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk wb-bridge-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk "wb-bridge-${VERSION}.apk"
           gh release view dev >/dev/null 2>&1 || \
-            gh release create dev --title "开发版" --prerelease \
-              --notes "每次推送 main 自动覆盖的测试包。"
+            gh release create dev --title "Development build" --prerelease \
+              --notes "Rolling test build, overwritten on every push to main."
           gh release upload dev wb-bridge-debug.apk "wb-bridge-${VERSION}.apk" --clobber
           # 带版本号的资产只留最近 3 个，固定名 wb-bridge-debug.apk 永远保留
           gh release view dev --json assets -q '.assets[].name' \
             | grep -E '^wb-bridge-[0-9][0-9A-Za-z.-]*\.apk$' | sort -V | head -n -3 \
             | while read -r old; do gh release delete-asset dev "$old" -y >/dev/null 2>&1 || true; done
           gh release edit dev \
-            --notes "最新构建：${VERSION} (${VCODE}) · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC') · 固定开发签名"
+            --title "Development build" \
+            --notes "Latest build: ${VERSION} (${VCODE}) · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC') · fixed dev signing key"
 
       # 同步到自建下载站。GitHub Release 在国内会越下越慢（几 MB 掉到几 KB），
       # 这里给一个固定地址：https://dl.0lt.top/wb-bridge.apk
