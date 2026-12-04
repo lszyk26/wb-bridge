@@ -13,6 +13,7 @@ import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.account.Region
 import com.wbbridge.app.net.LoginClient
+import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.ServerService
 import com.wbbridge.app.server.ServerStatus
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,10 @@ enum class LoginPhase { IDLE, STARTING, WAITING }
 class AppState(private val context: Context) {
 
     private val store = AccountStore(context)
+
+    init {
+        CallLog.load(context)
+    }
 
     private var accountsState by mutableStateOf(store.all())
     val accounts: List<Account> get() = accountsState

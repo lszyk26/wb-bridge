@@ -23,14 +23,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * `/v1/models` 直接转上游目录；`/v1/chat/completions` 流式透传，
  * 客户端要 `stream:false` 时在这里把 SSE 聚合成一个完整回复。
- * 请求按字节读：body 里可能有中文，先转字符再按字符数读会和 Content-Length 对不上。
- *
- * 每个请求都要带共享密钥，因为端点背后握着一个账号凭证。
+ * 每次对话结束后通过 [onCall] 记一条调用记录。
  */
 class LocalServer(
     private val port: Int,
     private val apiKey: () -> String,
     private val account: () -> Account?,
+    private val onCall: (CallRecord) -> Unit = {},
 ) {
 
     private val running = AtomicBoolean(false)
@@ -180,16 +179,55 @@ class LocalServer(
         // 先记下客户端要什么：prepareChatBody 会强制 stream:true。
         val wantsStream = request.optBoolean("stream", false)
         val model = request.optString("model")
+        val started = System.currentTimeMillis()
 
         when (val result = ChatClient.open(current, request)) {
             is ChatClient.Result.Failed -> {
+                onCall(
+                    CallRecord(
+                        at = started,
+                        model = model,
+                        account = current.label,
+                        prompt = 0,
+                        completion = 0,
+                        credits = 0.0,
+                        durationMs = System.currentTimeMillis() - started,
+                        ok = false,
+                        detail = result.message.take(120),
+                    ),
+                )
                 val code = if (result.status == 401) 401 else 502
                 send(output, code, errorJson(result.message, "upstream_error"))
             }
             is ChatClient.Result.Ok -> {
                 try {
-                    if (wantsStream) relay(output, result) else aggregate(output, result, model)
+                    val usage = if (wantsStream) relay(output, result) else aggregate(output, result, model)
+                    onCall(
+                        CallRecord(
+                            at = started,
+                            model = model,
+                            account = current.label,
+                            prompt = usage.prompt,
+                            completion = usage.completion,
+                            credits = usage.credits,
+                            durationMs = System.currentTimeMillis() - started,
+                            ok = true,
+                        ),
+                    )
                 } catch (e: Exception) {
+                    onCall(
+                        CallRecord(
+                            at = started,
+                            model = model,
+                            account = current.label,
+                            prompt = 0,
+                            completion = 0,
+                            credits = 0.0,
+                            durationMs = System.currentTimeMillis() - started,
+                            ok = false,
+                            detail = (e.message ?: "连接中断").take(120),
+                        ),
+                    )
                     Log.e(TAG, "chat interrupted", e)
                 } finally {
                     runCatching { result.connection.disconnect() }
@@ -198,8 +236,8 @@ class LocalServer(
         }
     }
 
-    /** 流式：上游给什么就转什么，每个分片立即 flush。 */
-    private fun relay(output: OutputStream, result: ChatClient.Result.Ok) {
+    /** 流式：上游给什么就转什么，每个分片立即 flush；顺便扫出用量。 */
+    private fun relay(output: OutputStream, result: ChatClient.Result.Ok): Usage {
         val head = "HTTP/1.1 200 OK\r\n" +
             "Content-Type: text/event-stream; charset=utf-8\r\n" +
             "Cache-Control: no-cache\r\n" +
@@ -207,23 +245,27 @@ class LocalServer(
         output.write(head.toByteArray(StandardCharsets.US_ASCII))
         output.flush()
 
+        val scanner = UsageScanner()
         val buffer = ByteArray(8 * 1024)
         while (true) {
             val read = result.stream.read(buffer)
             if (read < 0) break
             output.write(buffer, 0, read)
             output.flush()
+            scanner.feed(String(buffer, 0, read, Charsets.UTF_8))
         }
+        return scanner.usage()
     }
 
     /** 非流式：上游只会流式，所以在这里把 SSE 收成一条完整回复。 */
-    private fun aggregate(output: OutputStream, result: ChatClient.Result.Ok, model: String) {
+    private fun aggregate(output: OutputStream, result: ChatClient.Result.Ok, model: String): Usage {
         val content = StringBuilder()
         val reasoning = StringBuilder()
         val calls = JSONArray()
         var finishReason: String? = null
         var promptTokens = 0
         var completionTokens = 0
+        var credits = 0.0
 
         result.stream.bufferedReader(Charsets.UTF_8).use { reader ->
             while (true) {
@@ -237,6 +279,7 @@ class LocalServer(
                 frame.optJSONObject("usage")?.let { usage ->
                     promptTokens = usage.optInt("prompt_tokens", promptTokens)
                     completionTokens = usage.optInt("completion_tokens", completionTokens)
+                    credits = usage.optDouble("credit", credits)
                 }
                 val choice = frame.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 choice.optString("finish_reason").takeIf { it.isNotEmpty() }?.let { finishReason = it }
@@ -270,6 +313,7 @@ class LocalServer(
             })
         }
         send(output, 200, payload.toString())
+        return Usage(promptTokens, completionTokens, credits)
     }
 
     /** tool_calls 的参数是分片到达的，按 index 拼起来。 */
@@ -358,6 +402,53 @@ class LocalServer(
 
     private fun errorJson(message: String, type: String): String =
         "{\"error\":{\"message\":\"${message.replace("\"", "'")}\",\"type\":\"$type\"}}"
+
+    private data class Usage(
+        val prompt: Int = 0,
+        val completion: Int = 0,
+        val credits: Double = 0.0,
+    )
+
+    /** 从流末尾扫出最后一个 usage 对象。 */
+    private class UsageScanner {
+        private val tail = StringBuilder()
+
+        fun feed(chunk: String) {
+            tail.append(chunk)
+            if (tail.length > 200_000) tail.delete(0, tail.length - 200_000)
+        }
+
+        fun usage(): Usage {
+            val text = tail.toString()
+            val index = text.lastIndexOf("\"usage\"")
+            if (index < 0) return Usage()
+            val open = text.indexOf('{', index)
+            if (open < 0) return Usage()
+            var depth = 0
+            var end = -1
+            for (i in open until text.length) {
+                when (text[i]) {
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            end = i
+                            break
+                        }
+                    }
+                }
+            }
+            if (end < 0) return Usage()
+            return runCatching {
+                val obj = JSONObject(text.substring(open, end + 1))
+                Usage(
+                    prompt = obj.optInt("prompt_tokens", 0),
+                    completion = obj.optInt("completion_tokens", 0),
+                    credits = obj.optDouble("credit", 0.0),
+                )
+            }.getOrDefault(Usage())
+        }
+    }
 
     private companion object {
         const val TAG = "WBBridge"

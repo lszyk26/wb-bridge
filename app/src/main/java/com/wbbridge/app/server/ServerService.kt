@@ -28,6 +28,7 @@ class ServerService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = AccountStore(this)
+        CallLog.load(this)
         ensureChannel()
     }
 
@@ -49,6 +50,7 @@ class ServerService : Service() {
             port = SERVER_PORT,
             apiKey = { store.apiKey() },
             account = { store.active() },
+            onCall = { record -> CallLog.add(applicationContext, record) },
         )
         if (!instance.start()) {
             ServerStatus.markStopped(ServerStatus.lastError ?: "端口 $SERVER_PORT 被占用")
