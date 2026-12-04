@@ -4,6 +4,9 @@ name: build
 # 构建失败时把编译错误摘出来开成 issue：Actions 的日志下载要过 Azure 签名，
 # 命令行取不到原文，issue 正文是唯一能直接读到的地方。
 # 构建成功后覆盖 dev release 里的固定文件名，手机上点一个地址就能下载。
+#
+# 签名用仓库里的 dev-keystore.p12。CI 的 runner 是一次性的，默认 debug 签名
+# 每次构建都不同，会导致新包装不上旧包；固定密钥之后就能一直覆盖安装。
 
 on:
   push:
@@ -69,6 +72,13 @@ jobs:
         if: steps.build.outcome == 'failure'
         run: exit 1
 
+      # 签名指纹打到日志里：装机报「签名不一致」时先对一下这里。
+      - name: Report signing certificate
+        if: steps.build.outcome == 'success'
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          apksigner verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+
       - name: Rename APK
         if: steps.build.outcome == 'success'
         run: |
@@ -94,10 +104,11 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           SHA=$(git rev-parse --short HEAD)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           cp app/build/outputs/apk/debug/app-debug.apk wb-bridge-debug.apk
           gh release view dev >/dev/null 2>&1 || \
             gh release create dev --title "开发版" --prerelease \
               --notes "每次推送 main 自动覆盖的测试包。"
           gh release upload dev wb-bridge-debug.apk --clobber
           gh release edit dev \
-            --notes "最新构建：${VERSION} · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC')"
+            --notes "最新构建：${VERSION} (${VCODE}) · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC') · 固定开发签名"
