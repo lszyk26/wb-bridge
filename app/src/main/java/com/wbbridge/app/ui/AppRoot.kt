@@ -2,34 +2,33 @@ package com.wbbridge.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.wbbridge.app.R
 import com.wbbridge.app.account.Account
 
 @Composable
@@ -43,7 +42,14 @@ fun AppRoot(state: AppState) {
         val text = runCatching {
             context.contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) }
         }.getOrNull()
-        if (text == null) state.importError = "读取文件失败" else state.draft = text
+        if (text == null) {
+            state.importError = "读取文件失败"
+            state.openImport()
+        } else {
+            state.draft = text
+            state.importError = null
+            state.importOpen = true
+        }
     }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -60,30 +66,39 @@ fun AppRoot(state: AppState) {
         state.note = null
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            if (state.showSettings) {
-                SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
-            } else {
-                HomeScreen(state)
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Crossfade(
+                targetState = state.showSettings,
+                animationSpec = tween(240),
+                label = "page",
+            ) { settings ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    if (settings) {
+                        SettingsScreen(state, onExport = { exporter.launch("wb-accounts.json") })
+                    } else {
+                        HomeScreen(state)
+                    }
+                }
             }
+        }
+
+        SheetOverlay(visible = state.importOpen, onDismiss = { state.importOpen = false }) {
+            ImportSheet(
+                state = state,
+                onPickFile = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            )
+        }
+
+        SheetOverlay(visible = state.loginOpen, onDismiss = { state.closeLogin() }) {
+            LoginSheet(state)
         }
     }
 
-    if (state.importOpen) {
-        ImportDialog(
-            state = state,
-            onPickFile = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) },
-            onDismiss = { state.importOpen = false },
-        )
-    }
-
-    state.report?.let { summary ->
-        ReportDialog(summary) { state.report = null }
-    }
+    state.report?.let { summary -> ReportDialog(summary) { state.report = null } }
     state.pendingDelete?.let { account ->
         DeleteDialog(
             account = account,
@@ -103,95 +118,100 @@ fun AppRoot(state: AppState) {
 @Composable
 private fun HomeScreen(state: AppState) {
     Column(Modifier.fillMaxSize()) {
-        Header(state)
+        Column(Modifier.padding(start = 20.dp, end = 10.dp, top = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "WB BRIDGE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 2.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "设置",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clickable { state.showSettings = true }.padding(8.dp),
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Row {
+                Box(Modifier.width(4.dp).height(46.dp).background(MaterialTheme.colorScheme.primary))
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("账号", style = MaterialTheme.typography.displaySmall)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        summary(state),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
         if (state.accounts.isEmpty()) {
-            EmptyAccounts(Modifier.weight(1f)) { state.openImport() }
+            EmptyAccounts(Modifier.weight(1f))
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                items(state.accounts, key = { it.id }) { account ->
+                itemsIndexed(state.accounts, key = { _, account -> account.id }) { index, account ->
                     AccountRow(
+                        index = index + 1,
                         account = account,
                         active = state.active?.id == account.id,
                         onSelect = { state.select(account) },
                         onDelete = { state.pendingDelete = account },
                     )
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                item { Spacer(Modifier.height(8.dp)) }
+                item { Spacer(Modifier.height(10.dp)) }
             }
         }
 
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Button(
-                onClick = { state.openImport() },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = MaterialTheme.shapes.medium,
-            ) {
-                Text("导入账号", style = MaterialTheme.typography.labelLarge)
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PrimaryButton("导入 JSON", Modifier.weight(1f)) { state.openImport() }
+            SecondaryButton("授权登录", Modifier.weight(1f)) { state.openLogin() }
         }
-    }
-}
-
-@Composable
-private fun Header(state: AppState) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text("WB Bridge", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { state.showSettings = true }) {
-                Text("设置", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            summary(state),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
 private fun AccountRow(
+    index: Int,
     account: Account,
     active: Boolean,
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(horizontal = 20.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(onClick = onSelect)
+            .padding(start = 20.dp, end = 12.dp, top = 15.dp, bottom = 15.dp),
+        verticalAlignment = Alignment.Top,
     ) {
+        Text(
+            index.toString().padStart(2, '0'),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(30.dp).padding(top = 3.dp),
+        )
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(account.label, style = MaterialTheme.typography.titleMedium)
                 if (active) {
                     Spacer(Modifier.width(9.dp))
-                    Box(
-                        Modifier.size(6.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                    Spacer(Modifier.width(5.dp))
+                    PulsingDot()
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        "当前",
+                        "使用中",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -199,10 +219,9 @@ private fun AccountRow(
             }
             Spacer(Modifier.height(3.dp))
             Text(
-                "${account.region.label} · ${account.uid.ifBlank { "—" }}",
-                style = MaterialTheme.typography.labelSmall,
+                "${account.region.label} / ${account.uid.ifBlank { "—" }}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = FontFamily.Monospace,
             )
             if (account.expiresAtMillis > 0L) {
                 Spacer(Modifier.height(2.dp))
@@ -217,36 +236,45 @@ private fun AccountRow(
                 )
             }
         }
-        Text(
-            "删除",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(onClick = onDelete).padding(8.dp),
-        )
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("×", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
-private fun EmptyAccounts(modifier: Modifier = Modifier, onImport: () -> Unit) {
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 36.dp).clickable(onClick = onImport),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("+", fontSize = 30.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
-        Spacer(Modifier.height(18.dp))
-        Text("还没有账号", style = MaterialTheme.typography.titleMedium)
+private fun PulsingDot() {
+    val transition = rememberInfiniteTransition(label = "dot")
+    val alpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "dotAlpha",
+    )
+    Box(
+        Modifier.size(6.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha)),
+    )
+}
+
+@Composable
+private fun EmptyAccounts(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 34.dp)) {
+        Text(
+            "00",
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 64.sp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text("还没有账号", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "导入一份 JSON，或者直接粘贴内容。\n任意层级里的 accessToken / token 都会被识别。",
+            "导入一份 JSON，或走一次浏览器授权。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
     }
 }
@@ -259,24 +287,27 @@ private fun EmptyAccounts(modifier: Modifier = Modifier, onImport: () -> Unit) {
 private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(
+                "←",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.clickable { state.showSettings = false }.padding(8.dp),
+            )
+            Spacer(Modifier.width(4.dp))
             Text("设置", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { state.showSettings = false }) {
-                Text("完成", style = MaterialTheme.typography.labelLarge)
-            }
         }
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Spacer(Modifier.height(12.dp))
             SettingRow(
-                title = "端点地址",
+                title = "端点",
                 value = "http://127.0.0.1:8765/v1",
                 mono = true,
                 action = "复制",
-                onAction = { state.copy("端点地址", "http://127.0.0.1:8765/v1") },
+                onAction = { state.copy("端点", "http://127.0.0.1:8765/v1") },
             )
             SettingRow(
                 title = "密钥",
@@ -286,7 +317,7 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                 onAction = { state.copy("密钥", state.apiKey) },
             )
             SettingRow(title = "端口", value = "8765")
-            SettingRow(title = "版本", value = "0.1.0 · dev")
+            SettingRow(title = "版本", value = "0.2.0 · dev")
             SettingRow(
                 title = "账号备份",
                 value = "导出为 JSON（含明文 token）",
@@ -294,15 +325,15 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                 onAction = onExport,
             )
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
             Text(
-                "只驱动自己的账号；依赖 WorkBuddy 客户端的私有接口，不是官方 API。" +
+                "只驱动自己的账号。依赖 WorkBuddy 客户端的私有接口，不是官方 API；" +
                     "使用可能违反服务条款，后果自负。与腾讯 / WorkBuddy 无关联。",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
         }
     }
 }
@@ -334,7 +365,12 @@ private fun SettingRow(
                 )
             }
             if (action != null && onAction != null) {
-                TextButton(onClick = onAction) { Text(action) }
+                Text(
+                    action,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onAction).padding(8.dp),
+                )
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -342,109 +378,11 @@ private fun SettingRow(
 }
 
 // ------------------------------------------------------------------ //
-// 导入与对话框
-// ------------------------------------------------------------------ //
-
-@Composable
-private fun ImportDialog(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Text("导入账号", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "粘贴 JSON，或者从文件读取。字段只要有 accessToken / token，任何层级都行。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = state.draft,
-                    onValueChange = {
-                        state.draft = it
-                        state.importError = null
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    shape = MaterialTheme.shapes.medium,
-                    isError = state.importError != null,
-                    placeholder = {
-                        Text(
-                            "{\n  \"accounts\": [ … ]\n}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                )
-
-                state.importError?.let { message ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onPickFile) { Text("从文件读取") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    Spacer(Modifier.width(6.dp))
-                    Button(
-                        onClick = { state.submitImport() },
-                        enabled = state.draft.isNotBlank(),
-                        shape = MaterialTheme.shapes.small,
-                    ) { Text("导入") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReportDialog(summary: AppState.ImportSummary, onDismiss: () -> Unit) {
-    val text = buildString {
-        append("新增 ${summary.added} 个，更新 ${summary.updated} 个")
-        if (summary.skipped > 0) append("，跳过 ${summary.skipped} 个重复项")
-        append("。")
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("导入完成") },
-        text = { Text(text) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } },
-    )
-}
-
-@Composable
-private fun DeleteDialog(account: Account, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("删除账号") },
-        text = { Text("将从本机移除「${account.label}」，需要时可以重新导入。") },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
-    )
-}
-
-// ------------------------------------------------------------------ //
 
 private fun summary(state: AppState): String = when {
     state.accounts.isEmpty() -> "把 WorkBuddy 接到任意 OpenAI 客户端"
-    state.active == null -> "${state.accounts.size} 个账号 · 未选择"
-    else -> "${state.accounts.size} 个账号 · 当前 ${state.active?.label.orEmpty()}"
+    state.active == null -> "${state.accounts.size} 个 · 未选择"
+    else -> "${state.accounts.size} 个 · 当前 ${state.active?.label.orEmpty()}"
 }
 
 private fun expiryText(account: Account): String = when {
