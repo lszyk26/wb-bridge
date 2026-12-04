@@ -1,0 +1,98 @@
+package com.wbbridge.app.account
+
+import android.content.Context
+import org.json.JSONArray
+import java.io.File
+
+/**
+ * 账号按分区落到两个文件里，选中项单独记在 prefs。
+ *
+ * 文件本身是裸数组，因此导出即备份，也仍然能被原版 App 的导入逻辑读懂。
+ */
+class AccountStore(context: Context) {
+
+    private val dir = File(context.filesDir, "accounts").apply { mkdirs() }
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    data class Report(val added: Int, val updated: Int, val invalid: Int)
+
+    fun all(): List<Account> = Region.entries.flatMap { read(it) }
+
+    fun active(): Account? {
+        val id = prefs.getString(KEY_ACTIVE, null) ?: return null
+        return all().firstOrNull { it.id == id }
+    }
+
+    fun setActive(account: Account) {
+        prefs.edit()
+            .putString(KEY_REGION, account.region.slug)
+            .putString(KEY_ACTIVE, account.id)
+            .apply()
+    }
+
+    fun merge(incoming: List<Account>, invalid: Int): Report {
+        var added = 0
+        var updated = 0
+        Region.entries.forEach { region ->
+            val batch = incoming.filter { it.region == region }
+            if (batch.isEmpty()) return@forEach
+            val current = read(region).toMutableList()
+            batch.forEach { account ->
+                val index = current.indexOfFirst { it.id == account.id }
+                if (index >= 0) {
+                    current[index] = account
+                    updated++
+                } else {
+                    current.add(account)
+                    added++
+                }
+            }
+            write(region, current)
+        }
+        if (active() == null) incoming.firstOrNull()?.let { setActive(it) }
+        return Report(added, updated, invalid)
+    }
+
+    fun delete(account: Account) {
+        val remaining = read(account.region).filterNot { it.id == account.id }
+        write(account.region, remaining)
+        if (prefs.getString(KEY_ACTIVE, null) == account.id) {
+            prefs.edit().remove(KEY_ACTIVE).apply()
+            remaining.firstOrNull()?.let { setActive(it) }
+        }
+    }
+
+    /** 端点密钥一次生成、长期不变，写进客户端配置后不用再改。 */
+    fun apiKey(): String {
+        prefs.getString(KEY_API, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val alphabet = "0123456789abcdef"
+        val key = buildString {
+            append("wb-")
+            repeat(24) { append(alphabet[kotlin.random.Random.nextInt(alphabet.length)]) }
+        }
+        prefs.edit().putString(KEY_API, key).apply()
+        return key
+    }
+
+    private fun file(region: Region): File = File(dir, "accounts-${region.slug}.json")
+
+    private fun read(region: Region): List<Account> {
+        val file = file(region)
+        if (!file.exists()) return emptyList()
+        val text = runCatching { file.readText() }.getOrNull() ?: return emptyList()
+        return AccountJson.parse(text, region).accounts
+    }
+
+    private fun write(region: Region, accounts: List<Account>) {
+        val array = JSONArray()
+        accounts.forEach { array.put(it.toJson()) }
+        runCatching { file(region).writeText(array.toString()) }
+    }
+
+    companion object {
+        const val PREFS = "wb-bridge"
+        const val KEY_API = "api-key"
+        private const val KEY_REGION = "active-region"
+        private const val KEY_ACTIVE = "active-account"
+    }
+}
