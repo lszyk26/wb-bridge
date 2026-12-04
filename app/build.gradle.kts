@@ -12,8 +12,8 @@ android {
         applicationId = "com.wbbridge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.4.2"
     }
 
     // 开发签名固定为仓库里的 dev-keystore.p12。
@@ -44,8 +44,6 @@ android {
     }
 }
 
-// Kotlin 默认跟 Gradle 的 JDK（21）走，Java 这边是 17，两者不一致会让
-// :app:compileDebugKotlin 直接失败。显式对齐到 17。
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
