@@ -37,10 +37,10 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp).padding(bottom = 32.dp).imePadding(),
         ) {
-            Text("导入账号", style = MaterialTheme.typography.headlineSmall)
+            Text(tr("导入账号"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(6.dp))
             Text(
-                "粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。",
+                tr("粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -69,11 +69,11 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
                 TextButton(onClick = onPickFile) {
                     Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("从文件读取")
+                    Text(tr("从文件读取"))
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { sheetState.hide(); onDismiss() } }) {
-                    Text("取消")
+                    Text(tr("取消"))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -85,7 +85,7 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
                     enabled = state.draft.isNotBlank(),
                     shape = MaterialTheme.shapes.large,
                 ) {
-                    Text("导入")
+                    Text(tr("导入"))
                 }
             }
         }
@@ -110,10 +110,10 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp).padding(bottom = 32.dp).imePadding(),
         ) {
-            Text("授权登录", style = MaterialTheme.typography.headlineSmall)
+            Text(tr("授权登录"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(6.dp))
             Text(
-                "在官方页面登录，回到 App 会自动继续。",
+                tr("在官方页面登录，回到 App 会自动继续。"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -123,13 +123,13 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
                 FilterChip(
                     selected = state.loginRegion == Region.CN,
                     onClick = { state.loginRegion = Region.CN },
-                    label = { Text("国内版") },
+                    label = { Text(tr("国内版")) },
                     enabled = !state.loginWaiting,
                 )
                 FilterChip(
                     selected = state.loginRegion == Region.GLOBAL,
                     onClick = { state.loginRegion = Region.GLOBAL },
-                    label = { Text("国际版") },
+                    label = { Text(tr("国际版")) },
                     enabled = !state.loginWaiting,
                 )
             }
@@ -156,7 +156,7 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
                         strokeWidth = 2.dp,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("等待浏览器授权", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("等待浏览器授权"), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(8.dp))
                 state.loginUrl?.let { url ->
@@ -168,8 +168,8 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = { state.copy("授权链接", url) }) { Text("复制链接") }
-                        TextButton(onClick = { state.openBrowser(url) }) { Text("重新打开") }
+                        TextButton(onClick = { state.copy(I18n.t("授权链接"), url) }) { Text(tr("复制链接")) }
+                        TextButton(onClick = { state.openBrowser(url) }) { Text(tr("重新打开")) }
                     }
                 }
             }
@@ -181,7 +181,7 @@ fun LoginSheet(state: AppState, onDismiss: () -> Unit) {
                 enabled = !state.loginWaiting,
                 shape = MaterialTheme.shapes.large,
             ) {
-                Text(if (state.loginWaiting) "等待授权" else "打开授权页")
+                Text(tr(if (state.loginWaiting) "等待授权" else "打开授权页"))
             }
         }
     }
@@ -206,7 +206,7 @@ fun RecordSheet(record: CallRecord, onDismiss: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    record.model.ifBlank { "未知模型" },
+                    record.model.ifBlank { tr("未知模型") },
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f),
                 )
@@ -215,7 +215,7 @@ fun RecordSheet(record: CallRecord, onDismiss: () -> Unit) {
                     color = if (record.ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Text(
-                        if (record.ok) "成功" else "失败",
+                        tr(if (record.ok) "成功" else "失败"),
                         Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (record.ok) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
@@ -231,16 +231,16 @@ fun RecordSheet(record: CallRecord, onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
-            RecordRow("账号", record.account.ifBlank { "—" })
-            RecordRow("耗时", formatDuration(record.durationMs))
-            RecordRow("输入", "${formatTokens(record.prompt)} tokens")
-            RecordRow("输出", "${formatTokens(record.completion)} tokens")
-            RecordRow("合计", "${formatTokens(record.prompt + record.completion)} tokens")
-            RecordRow("积分", record.credits?.let { "${formatCreditNumber(it)} 积分" } ?: "上游没返回")
+            RecordRow(tr("账号"), record.account.ifBlank { "—" })
+            RecordRow(tr("耗时"), formatDuration(record.durationMs))
+            RecordRow(tr("输入"), "${formatTokens(record.prompt)} tokens")
+            RecordRow(tr("输出"), "${formatTokens(record.completion)} tokens")
+            RecordRow(tr("合计"), "${formatTokens(record.prompt + record.completion)} tokens")
+            RecordRow(tr("积分"), record.credits?.let { tr("%s 积分", formatCreditNumber(it)) } ?: tr("上游没返回"))
             if (!record.ok && record.detail.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "失败原因",
+                    tr("失败原因"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -274,25 +274,25 @@ private fun RecordRow(label: String, value: String) {
 @Composable
 fun ReportDialog(summary: AppState.ImportSummary, onDismiss: () -> Unit) {
     val text = buildString {
-        append("新增 ${summary.added} 个，更新 ${summary.updated} 个")
-        if (summary.skipped > 0) append("，跳过 ${summary.skipped} 个重复项")
-        append("。")
+        append(tr("新增 %d 个，更新 %d 个", summary.added, summary.updated))
+        if (summary.skipped > 0) append(tr("，跳过 %d 个重复项", summary.skipped))
+        append(tr("。"))
         when {
-            summary.testing -> append("\n\n正在测试这些账号能不能用…")
+            summary.testing -> append("\n\n" + tr("正在测试这些账号能不能用…"))
             summary.ok + summary.bad + summary.unknown > 0 -> {
-                append("\n\n测试结果：${summary.ok} 个可用")
-                if (summary.bad > 0) append("，${summary.bad} 个不可用")
-                if (summary.unknown > 0) append("，${summary.unknown} 个没测通")
-                append("。")
-                summary.switchedTo?.let { append("\n当前账号不可用，已切到「$it」。") }
+                append("\n\n" + tr("测试结果：%d 个可用", summary.ok))
+                if (summary.bad > 0) append(tr("，%d 个不可用", summary.bad))
+                if (summary.unknown > 0) append(tr("，%d 个没测通", summary.unknown))
+                append(tr("。"))
+                summary.switchedTo?.let { append("\n" + tr("当前账号不可用，已切到「%s」。", it)) }
             }
         }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入完成") },
+        title = { Text(tr("导入完成")) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("好")) } },
     )
 }
 
@@ -300,13 +300,13 @@ fun ReportDialog(summary: AppState.ImportSummary, onDismiss: () -> Unit) {
 fun DeleteDialog(account: com.wbbridge.app.account.Account, onCancel: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("删除账号") },
-        text = { Text("将从本机移除「${account.label}」，需要时可以重新导入。") },
+        title = { Text(tr("删除账号")) },
+        text = { Text(tr("将从本机移除「%s」，需要时可以重新导入。", account.label)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
+                Text(tr("删除"), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(tr("取消")) } },
     )
 }

@@ -5,6 +5,7 @@ import com.wbbridge.app.account.Region
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import com.wbbridge.app.ui.I18n
 import java.net.URL
 
 /**
@@ -73,7 +74,7 @@ object ModelCatalog {
         }
 
         if (status == 401 || text.contains("12153") || text.contains("Offline user session")) {
-            throw IllegalStateException("账号登录已失效，请重新授权")
+            throw IllegalStateException(I18n.t("账号登录已失效，请重新授权"))
         }
         if (status !in 200..299) {
             throw IllegalStateException("HTTP $status ${text.take(120)}".trim())
@@ -98,7 +99,7 @@ object ModelCatalog {
             cli = (0 until list.length()).map { list.optString(it) }.filter { it.isNotEmpty() }
             break
         }
-        if (cli.isNullOrEmpty()) throw IllegalStateException("目录里没有 cli 模型列表")
+        if (cli.isNullOrEmpty()) throw IllegalStateException(I18n.t("目录里没有 cli 模型列表"))
 
         val usable = HashSet<String>()
         for (i in 0 until rows.length()) {
@@ -121,7 +122,7 @@ object ModelCatalog {
             }
         }
         val result = cli.filter { it in usable && it !in paywalled }.distinct()
-        if (result.isEmpty()) throw IllegalStateException("模型目录为空")
+        if (result.isEmpty()) throw IllegalStateException(I18n.t("模型目录为空"))
         return result
     }
 }

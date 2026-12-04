@@ -71,6 +71,13 @@ class AccountStore(context: Context) {
         }
     }
 
+    /** 界面语言，存 en / zh / ja，默认英文。 */
+    fun lang(): String = prefs.getString(KEY_LANG, "en").orEmpty()
+
+    fun setLang(value: String) {
+        prefs.edit().putString(KEY_LANG, value).apply()
+    }
+
     /** 强调色，存名字（GREEN / BLUE …），默认绿。 */
     fun accent(): String = prefs.getString(KEY_ACCENT, "GREEN").orEmpty()
 
@@ -129,5 +136,6 @@ class AccountStore(context: Context) {
         private const val KEY_ACTIVE = "active-account"
         private const val KEY_AUTO_START = "auto-start"
         private const val KEY_ACCENT = "accent"
+        private const val KEY_LANG = "lang"
     }
 }

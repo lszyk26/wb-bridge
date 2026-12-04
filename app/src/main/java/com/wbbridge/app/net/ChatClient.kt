@@ -1,6 +1,7 @@
 package com.wbbridge.app.net
 
 import com.wbbridge.app.account.Account
+import com.wbbridge.app.ui.I18n
 import org.json.JSONObject
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -37,21 +38,21 @@ object ChatClient {
                 }
             }
         } catch (e: Exception) {
-            return Result.Failed(0, e.message ?: "无法连接上游")
+            return Result.Failed(0, e.message ?: I18n.t("无法连接上游"))
         }
 
         try {
             connection.outputStream.use { it.write(bytes) }
         } catch (e: Exception) {
             connection.disconnect()
-            return Result.Failed(0, e.message ?: "发送请求失败")
+            return Result.Failed(0, e.message ?: I18n.t("发送请求失败"))
         }
 
         val status = try {
             connection.responseCode
         } catch (e: Exception) {
             connection.disconnect()
-            return Result.Failed(0, e.message ?: "读取响应失败")
+            return Result.Failed(0, e.message ?: I18n.t("读取响应失败"))
         }
 
         if (status in 200..299) {

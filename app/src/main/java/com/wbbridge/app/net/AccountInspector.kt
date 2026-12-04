@@ -3,6 +3,7 @@ package com.wbbridge.app.net
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
 import org.json.JSONArray
+import com.wbbridge.app.ui.I18n
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -61,14 +62,14 @@ object AccountInspector {
         }
 
         if (status == 401 || text.contains("12153") || text.contains("Offline user session")) {
-            return Info(0, "auth", "登录已失效")
+            return Info(0, "auth", I18n.t("登录失效"))
         }
         if (text.contains("11140") || text.contains("restricted")) {
-            return Info(0, "restricted", "账号被限制")
+            return Info(0, "restricted", I18n.t("受限"))
         }
         if (status !in 200..299) return Info(0, "", "HTTP $status")
 
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return Info(0, "", "响应不是 JSON")
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return Info(0, "", I18n.t("响应不是 JSON"))
         val code = root.optInt("code", 0)
         if (code != 0) {
             return if (code == 11140) Info(0, "restricted", root.optString("msg"))

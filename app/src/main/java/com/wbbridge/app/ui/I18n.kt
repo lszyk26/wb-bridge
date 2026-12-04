@@ -1,0 +1,214 @@
+package com.wbbridge.app.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+
+/**
+ * 界面语言。默认英文，可切中文、日文。
+ *
+ * 文案以中文原文为 key：中文直接用 key，英文/日文查表，查不到就回退中文。
+ * 这样加一句新文案时最坏情况是显示中文，不会崩，也不会空字符串。
+ */
+enum class Lang(val label: String, val code: String) {
+    EN("English", "en"),
+    ZH("中文", "zh"),
+    JA("日本語", "ja");
+
+    companion object {
+        fun parse(raw: String?): Lang =
+            entries.firstOrNull { it.code.equals(raw?.trim(), true) || it.name.equals(raw?.trim(), true) } ?: EN
+    }
+}
+
+object I18n {
+
+    @Volatile
+    var lang: Lang = Lang.EN
+
+    private val TABLE = listOf(
+        // 底部导航 / 通用
+        Triple("账号", "Accounts", "アカウント"),
+        Triple("接口", "Endpoint", "エンドポイント"),
+        Triple("记录", "Records", "履歴"),
+        Triple("设置", "Settings", "設定"),
+        Triple("返回", "Back", "戻る"),
+        Triple("更多", "More", "その他"),
+        Triple("删除", "Delete", "削除"),
+        Triple("取消", "Cancel", "キャンセル"),
+        Triple("好", "OK", "OK"),
+        Triple("导入", "Import", "インポート"),
+        Triple("授权登录", "Sign in", "ログイン"),
+        Triple("全部", "All", "すべて"),
+        Triple("国内版", "China", "中国版"),
+        Triple("国际版", "Global", "グローバル版"),
+        Triple("国内版 · %s", "China · %s", "中国版 · %s"),
+        Triple("国际版 · %s", "Global · %s", "グローバル版 · %s"),
+        Triple("当前", "Current", "使用中"),
+        Triple("当前账号", "Current account", "現在のアカウント"),
+        Triple("老号", "Old", "旧アカウント"),
+        Triple("新号", "New", "新規"),
+        Triple("未知", "Unknown", "不明"),
+        Triple("可用", "Available", "利用可能"),
+        Triple("受限", "Restricted", "制限中"),
+        Triple("登录失效", "Signed out", "要再ログイン"),
+        Triple("积分不足", "No credits", "クレジット不足"),
+        Triple("未验证", "Unverified", "未検証"),
+        Triple("已过期", "Expired", "期限切れ"),
+        Triple("今天过期", "Expires today", "本日で期限切れ"),
+        Triple("%d 天后过期", "Expires in %d days", "あと %d 日"),
+        Triple("有效期未知", "Expiry unknown", "期限不明"),
+
+        // 账号页
+        Triple("还没有账号", "No accounts yet", "アカウントがありません"),
+        Triple("这个版本没有账号", "No accounts in this region", "この版のアカウントはありません"),
+        Triple("点右下角导入 JSON，或从上方授权登录。", "Tap Import to paste JSON, or sign in above.", "右下の「インポート」で JSON を読み込むか、上からログインしてください。"),
+        Triple("切回「全部」看看。", "Switch back to All.", "「すべて」に戻って確認してください。"),
+        Triple("复制端点", "Copy endpoint", "エンドポイントをコピー"),
+
+        // 记录页
+        Triple("调用记录", "Call log", "呼び出し履歴"),
+        Triple("清空", "Clear", "消去"),
+        Triple("调用", "Calls", "回数"),
+        Triple("积分", "Credits", "クレジット"),
+        Triple("积分按上游返回的数字统计，没返回就显示 —，不计入合计。", "Credits come from the upstream response. Missing values show as — and are excluded from the total.", "クレジットは上流の返却値のみを集計します。返却がない場合は — と表示し、合計に含めません。"),
+        Triple("今天", "Today", "今日"),
+        Triple("昨天", "Yesterday", "昨日"),
+        Triple("还没有调用记录", "No calls yet", "呼び出し履歴はまだありません"),
+        Triple("在客户端里发一次对话，这里就会记下模型、用量和耗时。", "Send a message from your client and the model, usage and latency will appear here.", "クライアントから一度送信すると、モデル・使用量・所要時間がここに記録されます。"),
+        Triple("输入 %s · 输出 %s tokens", "In %s · Out %s tokens", "入力 %s · 出力 %s トークン"),
+        Triple("失败 · %s", "Failed · %s", "失敗 · %s"),
+        Triple("积分 —", "Credits —", "クレジット —"),
+        Triple("未知模型", "Unknown model", "不明なモデル"),
+        Triple("上游错误", "Upstream error", "上流エラー"),
+        Triple("再按一次退出", "Press back again to exit", "もう一度戻るで終了します"),
+
+        // 设置
+        Triple("语言", "Language", "言語"),
+        Triple("强调色", "Accent color", "アクセントカラー"),
+        Triple("固定几套，不跟系统取色", "Fixed palette, no dynamic color", "固定パレット（システム連動なし）"),
+        Triple("启动时自动开启", "Start on launch", "起動時に自動開始"),
+        Triple("打开 App 就启动本地端点", "Start the endpoint when the app opens", "アプリを開くとエンドポイントを開始"),
+        Triple("账号备份", "Account backup", "アカウントのバックアップ"),
+        Triple("导出为 JSON（含明文 token）", "Export as JSON (plaintext tokens)", "JSON で書き出す（トークンは平文）"),
+        Triple("版本", "Version", "バージョン"),
+        Triple("只驱动自己的账号。依赖 WorkBuddy 客户端的私有接口，不是官方 API；使用可能违反服务条款，后果自负。与腾讯 / WorkBuddy 无关联。",
+            "Runs only your own accounts. It relies on the private WorkBuddy client API, not an official one; use may violate the terms of service and is at your own risk. Not affiliated with Tencent or WorkBuddy.",
+            "自分自身のアカウントのみを利用します。WorkBuddy クライアントの非公開 API に依存しており、公式 API ではありません。利用は規約違反となる可能性があり、自己責任となります。Tencent / WorkBuddy とは無関係です。"),
+        Triple("已导出（含明文 token，注意保管）", "Exported. The file contains plaintext tokens.", "書き出しました（トークンは平文です）"),
+        Triple("导出失败", "Export failed", "書き出しに失敗しました"),
+        Triple("读取文件失败", "Could not read the file", "ファイルを読み込めません"),
+
+        // 接口页
+        Triple("运行中", "Running", "実行中"),
+        Triple("已停止", "Stopped", "停止中"),
+        Triple("已处理 %d 次请求", "%d requests handled", "%d 件のリクエストを処理"),
+        Triple("打开开关后，客户端就能连上", "Turn it on to accept client requests", "オンにするとクライアントから接続できます"),
+        Triple("还没有选中账号，先到「账号」页选一个", "No account selected. Pick one in Accounts.", "アカウントが未選択です。「アカウント」で選択してください。"),
+        Triple("端点", "Endpoint", "エンドポイント"),
+        Triple("密钥", "API key", "API キー"),
+        Triple("端口", "Port", "ポート"),
+        Triple("复制%s", "Copy %s", "%s をコピー"),
+        Triple("客户端里填上面的端点与密钥。服务是前台进程，通知栏会常驻一条；如果系统仍然把它清掉，到电池设置里允许后台运行。",
+            "Fill the endpoint and API key above into your client. The service runs in the foreground with a persistent notification; if the system still kills it, allow background running in battery settings.",
+            "クライアントに上のエンドポイントと API キーを入力してください。サービスはフォアグラウンドで動作し、通知が常駐します。システムに終了される場合は、バッテリー設定でバックグラウンド実行を許可してください。"),
+
+        // 导入 / 登录 / 详情
+        Triple("导入账号", "Import accounts", "アカウントをインポート"),
+        Triple("粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。",
+            "Paste JSON or read a file. No format required: any nesting and any field name works as long as a token can be found.",
+            "JSON を貼り付けるかファイルから読み込みます。形式は問いません。階層やフィールド名は自由で、トークンが見つかれば取り込めます。"),
+        Triple("从文件读取", "Read from file", "ファイルから読み込む"),
+        Triple("在官方页面登录，回到 App 会自动继续。", "Sign in on the official page; the app continues automatically when you return.", "公式ページでログインすると、アプリに戻ったときに自動で続行します。"),
+        Triple("等待浏览器授权", "Waiting for browser sign-in", "ブラウザでの認証を待っています"),
+        Triple("复制链接", "Copy link", "リンクをコピー"),
+        Triple("重新打开", "Reopen", "再度開く"),
+        Triple("等待授权", "Waiting", "認証待ち"),
+        Triple("打开授权页", "Open sign-in page", "認証ページを開く"),
+        Triple("导入完成", "Import complete", "インポート完了"),
+        Triple("新增 %d 个，更新 %d 个", "Added %d, updated %d", "%d 件追加、%d 件更新"),
+        Triple("，跳过 %d 个重复项", ", skipped %d duplicates", "、重複 %d 件をスキップ"),
+        Triple("正在测试这些账号能不能用…", "Testing these accounts…", "アカウントを確認しています…"),
+        Triple("测试结果：%d 个可用", "Result: %d usable", "結果：%d 件利用可能"),
+        Triple("，%d 个不可用", ", %d unusable", "、%d 件利用不可"),
+        Triple("，%d 个没测通", ", %d not reachable", "、%d 件は確認できず"),
+        Triple("当前账号不可用，已切到「%s」。", "Current account is unusable. Switched to %s.", "現在のアカウントが利用できないため「%s」に切り替えました。"),
+        Triple("删除账号", "Delete account", "アカウントを削除"),
+        Triple("将从本机移除「%s」，需要时可以重新导入。", "Remove %s from this device. You can import it again later.", "「%s」をこの端末から削除します。必要なら再度インポートできます。"),
+        Triple("成功", "Success", "成功"),
+        Triple("失败", "Failed", "失敗"),
+        Triple("耗时", "Latency", "所要時間"),
+        Triple("输入", "Input", "入力"),
+        Triple("输出", "Output", "出力"),
+        Triple("合计", "Total", "合計"),
+        Triple("上游没返回", "Not returned by upstream", "上流から返却なし"),
+        Triple("失败原因", "Failure reason", "失敗理由"),
+
+        // 提示与错误
+        Triple("已添加 %s", "Added %s", "%s を追加しました"),
+        Triple("已删除 %s", "Deleted %s", "%s を削除しました"),
+        Triple("已切换到 %s", "Switched to %s", "%s に切り替えました"),
+        Triple("已复制%s", "Copied %s", "%s をコピーしました"),
+        Triple("当前账号不可用，已切到「%s」", "Current account unusable, switched to %s", "現在のアカウントが利用できないため「%s」に切り替えました"),
+        Triple("授权超时，可以重试", "Sign-in timed out. Try again.", "認証がタイムアウトしました。再試行してください。"),
+        Triple("无法发起授权", "Could not start sign-in", "認証を開始できません"),
+        Triple("打开浏览器失败，可以复制链接手动打开", "Could not open the browser. Copy the link and open it manually.", "ブラウザを開けません。リンクをコピーして手動で開いてください。"),
+        Triple("无法启动服务", "Could not start the service", "サービスを開始できません"),
+        Triple("端口 %d 被占用", "Port %d is in use", "ポート %d は使用中です"),
+        Triple("账号登录已失效，请重新授权", "Session expired. Sign in again.", "ログインの有効期限が切れました。再度ログインしてください。"),
+        Triple("请求过于频繁，稍后再试", "Too many requests. Try again later.", "リクエストが多すぎます。後で再試行してください。"),
+        Triple("上游接口不存在（可能已改版）", "Upstream endpoint not found (API may have changed)", "上流のエンドポイントが見つかりません（仕様変更の可能性）"),
+        Triple("上游服务异常", "Upstream service error", "上流サービスエラー"),
+        Triple("连接上游失败", "Could not reach upstream", "上流に接続できません"),
+        Triple("上游返回 HTTP %d", "Upstream returned HTTP %d", "上流が HTTP %d を返しました"),
+        Triple("发送请求失败", "Failed to send the request", "リクエスト送信に失敗しました"),
+        Triple("读取响应失败", "Failed to read the response", "応答の読み取りに失敗しました"),
+        Triple("无法连接上游", "Cannot reach upstream", "上流に接続できません"),
+        Triple("连接中断", "Connection interrupted", "接続が中断されました"),
+        Triple("%d 毫秒", "%d ms", "%d ミリ秒"),
+        Triple("%.1f 秒", "%.1f s", "%.1f 秒"),
+
+        // 系统通知
+        Triple("WB Bridge 本地端点", "WB Bridge endpoint", "WB Bridge エンドポイント"),
+        Triple("正在启动…", "Starting…", "起動中…"),
+        Triple("本地端点", "Endpoint", "エンドポイント"),
+        Triple("保持本地转发端点在后台运行", "Keeps the local endpoint running in the background", "ローカルエンドポイントをバックグラウンドで維持します"),
+        Triple("停止", "Stop", "停止"),
+        Triple("。", ".", "。"),
+        Triple("绿", "Green", "緑"),
+        Triple("蓝", "Blue", "青"),
+        Triple("紫", "Purple", "紫"),
+        Triple("橙", "Orange", "オレンジ"),
+        Triple("红", "Red", "赤"),
+        Triple("青", "Teal", "ティール"),
+        Triple("目录里没有 cli 模型列表", "Model catalog has no cli list", "モデル一覧に cli の項目がありません"),
+        Triple("模型目录为空", "Model catalog is empty", "モデル一覧が空です"),
+        Triple("响应不是 JSON", "Response is not JSON", "応答が JSON ではありません"),
+        Triple("授权接口返回异常", "Sign-in endpoint returned an error", "認証エンドポイントが異常を返しました"),
+        Triple("缺少 state / authUrl", "Missing state / authUrl", "state / authUrl がありません"),
+        Triple("格式错误", "Malformed input", "形式エラー"),
+        Triple("内容是空的", "Content is empty", "内容が空です"),
+        Triple("JSON 解析失败：%s", "JSON parse failed: %s", "JSON の解析に失敗しました：%s"),
+        Triple("没有识别到账号：需要有 accessToken / token / authorization 字段，或 JWT 字符串", "No account found: needs an accessToken / token / authorization field, or a JWT string", "アカウントを認識できません：accessToken / token / authorization フィールド、または JWT 文字列が必要です"),
+    )
+
+    private val EN = TABLE.associate { it.first to it.second }
+    private val JA = TABLE.associate { it.first to it.third }
+
+    fun of(lang: Lang, key: String, vararg args: Any): String {
+        val text = when (lang) {
+            Lang.ZH -> key
+            Lang.EN -> EN[key] ?: key
+            Lang.JA -> JA[key] ?: key
+        }
+        if (args.isEmpty()) return text
+        return runCatching { String.format(text, *args) }.getOrDefault(text)
+    }
+
+    fun t(key: String, vararg args: Any): String = of(lang, key, *args)
+}
+
+/** 当前语言；切换时触发重组。 */
+val LocalLang = compositionLocalOf { Lang.EN }
+
+@Composable
+fun tr(key: String, vararg args: Any): String = I18n.of(LocalLang.current, key, *args)

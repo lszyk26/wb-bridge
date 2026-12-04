@@ -13,6 +13,7 @@ import com.wbbridge.app.MainActivity
 import com.wbbridge.app.R
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.net.AccountKeeper
+import com.wbbridge.app.ui.I18n
 import com.wbbridge.app.net.ModelCatalog
 
 /**
@@ -47,7 +48,7 @@ class ServerService : Service() {
 
     private fun startServer() {
         if (server != null) return
-        startForegroundCompat("正在启动…")
+        startForegroundCompat(I18n.t("正在启动…"))
 
         val instance = LocalServer(
             port = SERVER_PORT,
@@ -57,7 +58,7 @@ class ServerService : Service() {
             onAccountIssue = { health -> handleAccountIssue(health) },
         )
         if (!instance.start()) {
-            ServerStatus.markStopped(ServerStatus.lastError ?: "端口 $SERVER_PORT 被占用")
+            ServerStatus.markStopped(ServerStatus.lastError ?: I18n.t("端口 %d 被占用", SERVER_PORT))
             stopSelf()
             return
         }
@@ -140,7 +141,7 @@ class ServerService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_server)
-            .setContentTitle("WB Bridge 本地端点")
+            .setContentTitle(I18n.t("WB Bridge 本地端点"))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
@@ -148,7 +149,7 @@ class ServerService : Service() {
             .addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_menu_close_clear_cancel,
-                    "停止",
+                    I18n.t("停止"),
                     stop,
                 ).build(),
             )
@@ -159,8 +160,8 @@ class ServerService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "本地端点", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "保持本地转发端点在后台运行"
+            NotificationChannel(CHANNEL, I18n.t("本地端点"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = I18n.t("保持本地转发端点在后台运行")
                 setShowBadge(false)
             },
         )

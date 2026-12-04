@@ -1,5 +1,6 @@
 package com.wbbridge.app.account
 
+import com.wbbridge.app.ui.I18n
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -33,7 +34,7 @@ object AccountJson {
 
     fun parse(text: String, hint: Region? = null): Result {
         val cleaned = text.removePrefix("\uFEFF").trim()
-        if (cleaned.isEmpty()) return Result(emptyList(), fatal = "内容是空的")
+        if (cleaned.isEmpty()) return Result(emptyList(), fatal = I18n.t("内容是空的"))
 
         // 一份文件里可能连着放多个 JSON（NDJSON / 拼接导出），逐个读完再一起扫。
         val roots = ArrayList<Any>()
@@ -43,7 +44,7 @@ object AccountJson {
             val value = try {
                 tokener.nextValue()
             } catch (e: Exception) {
-                if (roots.isEmpty()) failure = e.message ?: "格式错误"
+                if (roots.isEmpty()) failure = e.message ?: I18n.t("格式错误")
                 break
             }
             roots.add(value)
@@ -62,9 +63,9 @@ object AccountJson {
 
         if (found.isEmpty()) {
             val message = if (roots.isEmpty()) {
-                "JSON 解析失败：${failure ?: "格式错误"}"
+                I18n.t("JSON 解析失败：%s", failure ?: I18n.t("格式错误"))
             } else {
-                "没有识别到账号：需要有 accessToken / token / authorization 字段，或 JWT 字符串"
+                I18n.t("没有识别到账号：需要有 accessToken / token / authorization 字段，或 JWT 字符串")
             }
             return Result(emptyList(), fatal = message)
         }

@@ -5,6 +5,7 @@ import com.wbbridge.app.account.Region
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import com.wbbridge.app.ui.I18n
 import java.util.UUID
 
 /**
@@ -168,13 +169,13 @@ object Wire {
 
         val base = when {
             status == 401 || body.contains("12153") || body.contains("Offline user session") ->
-                "账号登录已失效，请重新授权"
-            status == 402 -> "积分不足"
-            status == 429 -> "请求过于频繁，稍后再试"
-            status == 404 -> "上游接口不存在（可能已改版）"
-            status >= 500 -> "上游服务异常"
-            status == 0 -> "连接上游失败"
-            else -> "上游返回 HTTP $status"
+                I18n.t("账号登录已失效，请重新授权")
+            status == 402 -> I18n.t("积分不足")
+            status == 429 -> I18n.t("请求过于频繁，稍后再试")
+            status == 404 -> I18n.t("上游接口不存在（可能已改版）")
+            status >= 500 -> I18n.t("上游服务异常")
+            status == 0 -> I18n.t("连接上游失败")
+            else -> I18n.t("上游返回 HTTP %d", status)
         }
         return if (display.isEmpty() || display == base) base else "$base：${display.take(200)}"
     }

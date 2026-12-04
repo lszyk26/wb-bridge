@@ -5,6 +5,7 @@ import com.wbbridge.app.account.Account
 import com.wbbridge.app.net.AccountProbe
 import com.wbbridge.app.net.ChatClient
 import com.wbbridge.app.net.ModelCatalog
+import com.wbbridge.app.ui.I18n
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -45,7 +46,7 @@ class LocalServer(
             ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))
         } catch (e: Exception) {
             running.set(false)
-            ServerStatus.lastError = e.message ?: "端口 $port 被占用"
+            ServerStatus.lastError = e.message ?: I18n.t("端口 %d 被占用", port)
             return false
         }
         socket = bound
@@ -237,7 +238,7 @@ class LocalServer(
                             credits = null,
                             durationMs = System.currentTimeMillis() - started,
                             ok = false,
-                            detail = (e.message ?: "连接中断").take(120),
+                            detail = (e.message ?: I18n.t("连接中断")).take(120),
                         ),
                     )
                     Log.e(TAG, "chat interrupted", e)

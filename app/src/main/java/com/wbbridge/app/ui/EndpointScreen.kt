@@ -61,19 +61,18 @@ fun EndpointScreen(state: AppState) {
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
                 Column {
-                    InfoRow("端点", SERVER_BASE_URL, mono = true) { state.copy("端点", SERVER_BASE_URL) }
+                    InfoRow(tr("端点"), SERVER_BASE_URL, mono = true) { state.copy(I18n.t("端点"), SERVER_BASE_URL) }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    InfoRow("密钥", state.apiKey, mono = true) { state.copy("密钥", state.apiKey) }
+                    InfoRow(tr("密钥"), state.apiKey, mono = true) { state.copy(I18n.t("密钥"), state.apiKey) }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    InfoRow("端口", SERVER_PORT.toString())
+                    InfoRow(tr("端口"), SERVER_PORT.toString())
                 }
             }
         }
 
         item {
             Text(
-                "客户端里填上面的端点与密钥。服务是前台进程，通知栏会常驻一条；" +
-                    "如果系统仍然把它清掉，到电池设置里允许后台运行。",
+                tr("客户端里填上面的端点与密钥。服务是前台进程，通知栏会常驻一条；如果系统仍然把它清掉，到电池设置里允许后台运行。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -104,18 +103,18 @@ private fun StatusCard(state: AppState, onEnable: () -> Unit, onDisable: () -> U
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (running) "运行中" else "已停止",
+                    if (running) tr("运行中") else tr("已停止"),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (running) SERVER_BASE_URL else "打开开关后，客户端就能连上",
+                    if (running) SERVER_BASE_URL else tr("打开开关后，客户端就能连上"),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (running) {
                     Text(
-                        "已处理 ${ServerStatus.requests} 次请求",
+                        tr("已处理 %d 次请求", ServerStatus.requests),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -125,7 +124,7 @@ private fun StatusCard(state: AppState, onEnable: () -> Unit, onDisable: () -> U
                     }
                     if (state.active == null) {
                         Text(
-                            "还没有选中账号，先到「账号」页选一个",
+                            tr("还没有选中账号，先到「账号」页选一个"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -159,7 +158,7 @@ private fun InfoRow(
         trailingContent = {
             if (onCopy != null) {
                 IconButton(onClick = onCopy) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "复制$title")
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = tr("复制%s", title))
                 }
             }
         },

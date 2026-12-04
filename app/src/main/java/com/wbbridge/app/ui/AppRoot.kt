@@ -85,7 +85,6 @@ import com.wbbridge.app.server.SERVER_BASE_URL
 import com.wbbridge.app.server.ServerStatus
 import kotlinx.coroutines.launch
 
-private val TABS = listOf("账号", "接口", "记录")
 
 @Composable
 fun AppRoot(state: AppState) {
@@ -107,7 +106,7 @@ fun AppRoot(state: AppState) {
                     activity?.finish()
                 } else {
                     lastBackAt = now
-                    backScope.launch { snackbar.showSnackbar("再按一次退出") }
+                    backScope.launch { snackbar.showSnackbar(tr("再按一次退出")) }
                 }
             }
         }
@@ -120,7 +119,7 @@ fun AppRoot(state: AppState) {
         }.getOrNull()
         if (text == null) {
             state.openImport()
-            state.importError = "读取文件失败"
+            state.importError = I18n.t("读取文件失败")
         } else {
             state.openImport()
             state.draft = text
@@ -132,7 +131,7 @@ fun AppRoot(state: AppState) {
         val ok = runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(state.exportText().toByteArray()) }
         }.isSuccess
-        state.note = if (ok) "已导出（含明文 token，注意保管）" else "导出失败"
+        state.note = I18n.t(if (ok) "已导出（含明文 token，注意保管）" else "导出失败")
     }
 
     LaunchedEffect(state.note) {
@@ -153,7 +152,7 @@ fun AppRoot(state: AppState) {
                         label = "title",
                     ) { settings ->
                         Text(
-                            if (settings) "设置" else "WB Bridge",
+                            if (settings) tr("设置") else "WB Bridge",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -166,7 +165,7 @@ fun AppRoot(state: AppState) {
                         exit = fadeOut(tween(140)) + shrinkHorizontally(tween(200, easing = FastOutLinearInEasing)),
                     ) {
                         IconButton(onClick = { state.showSettings = false }) {
-                            Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = tr("返回"))
                         }
                     }
                 },
@@ -177,7 +176,7 @@ fun AppRoot(state: AppState) {
                         exit = fadeOut(tween(140)) + shrinkHorizontally(tween(200, easing = FastOutLinearInEasing)),
                     ) {
                         IconButton(onClick = { state.showSettings = true }) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "设置")
+                            Icon(Icons.Rounded.Settings, contentDescription = tr("设置"))
                         }
                     }
                 },
@@ -191,19 +190,19 @@ fun AppRoot(state: AppState) {
                         selected = state.tab == 0,
                         onClick = { state.tab = 0 },
                         icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                        label = { Text(TABS[0]) },
+                        label = { Text(tr("账号")) },
                     )
                     NavigationBarItem(
                         selected = state.tab == 1,
                         onClick = { state.tab = 1 },
                         icon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
-                        label = { Text(TABS[1]) },
+                        label = { Text(tr("接口")) },
                     )
                     NavigationBarItem(
                         selected = state.tab == 2,
                         onClick = { state.tab = 2 },
                         icon = { Icon(Icons.Rounded.History, contentDescription = null) },
-                        label = { Text(TABS[2]) },
+                        label = { Text(tr("记录")) },
                     )
                 }
             }
@@ -217,7 +216,7 @@ fun AppRoot(state: AppState) {
                 ExtendedFloatingActionButton(
                     onClick = { state.openImport() },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("导入") },
+                    text = { Text(tr("导入")) },
                 )
             }
         },
@@ -316,9 +315,9 @@ private fun AccountsTab(state: AppState) {
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("全部") })
-                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("国内版") })
-                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text("国际版") })
+                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(tr("全部")) })
+                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(tr("国内版")) })
+                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text(tr("国际版")) })
             }
         }
 
@@ -327,7 +326,7 @@ private fun AccountsTab(state: AppState) {
                 Modifier.fillMaxWidth().padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("账号", style = MaterialTheme.typography.titleLarge)
+                Text(tr("账号"), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     state.accounts.size.toString(),
@@ -336,7 +335,7 @@ private fun AccountsTab(state: AppState) {
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { state.openLogin() }) {
-                    Text("授权登录")
+                    Text(tr("授权登录"))
                 }
             }
         }
@@ -377,7 +376,7 @@ private fun ConnectionBar(state: AppState) {
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy("端点", SERVER_BASE_URL) },
+        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy(I18n.t("端点"), SERVER_BASE_URL) },
     ) {
         Row(
             Modifier.padding(horizontal = 18.dp),
@@ -395,7 +394,7 @@ private fun ConnectionBar(state: AppState) {
             )
             Icon(
                 Icons.Rounded.ContentCopy,
-                contentDescription = "复制端点",
+                contentDescription = tr("复制端点"),
                 modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -421,10 +420,10 @@ private fun EmptyAccountsCard(filtered: Boolean) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Text(if (filtered) "这个版本没有账号" else "还没有账号", style = MaterialTheme.typography.titleMedium)
+            Text(tr(if (filtered) "这个版本没有账号" else "还没有账号"), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (filtered) "切回「全部」看看。" else "点右下角导入 JSON，或从上方授权登录。",
+                tr(if (filtered) "切回「全部」看看。" else "点右下角导入 JSON，或从上方授权登录。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -529,7 +528,7 @@ private fun AccountCard(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                             ) {
                                 Text(
-                                    "当前",
+                                    tr("当前"),
                                     Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -541,7 +540,7 @@ private fun AccountCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "${account.region.label} · ${account.uid.ifBlank { "—" }}",
+                    tr(if (account.region == Region.GLOBAL) "国际版 · %s" else "国内版 · %s", account.uid.ifBlank { "—" }),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -564,7 +563,7 @@ private fun AccountCard(
             }
             Icon(
                 Icons.Rounded.CheckCircle,
-                contentDescription = if (active) "当前账号" else null,
+                contentDescription = if (active) tr("当前账号") else null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp).scale(checkScale).alpha(checkAlpha),
             )
@@ -572,13 +571,13 @@ private fun AccountCard(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         Icons.Rounded.MoreVert,
-                        contentDescription = "更多",
+                        contentDescription = tr("更多"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
-                        text = { Text("删除") },
+                        text = { Text(tr("删除")) },
                         onClick = {
                             menuOpen = false
                             onDelete()
@@ -596,9 +595,9 @@ private fun AgeChip(account: Account) {
     val days = account.ageDays
     val old = days >= 30L
     val label = when {
-        days < 0L -> "未知"
-        old -> "老号"
-        else -> "新号"
+        days < 0L -> I18n.t("未知")
+        old -> I18n.t("老号")
+        else -> I18n.t("新号")
     }
     Spacer(Modifier.width(6.dp))
     Surface(
@@ -616,13 +615,13 @@ private fun AgeChip(account: Account) {
 
 @Composable
 private fun statusOf(account: Account): Pair<String, Color> = when {
-    account.expired -> "已过期" to MaterialTheme.colorScheme.error
-    account.restricted || account.health == "restricted" -> "受限" to MaterialTheme.colorScheme.error
-    account.health == "auth" -> "登录失效" to MaterialTheme.colorScheme.error
-    account.health == "credit" -> "积分不足" to MaterialTheme.colorScheme.error
+    account.expired -> I18n.t("已过期") to MaterialTheme.colorScheme.error
+    account.restricted || account.health == "restricted" -> I18n.t("受限") to MaterialTheme.colorScheme.error
+    account.health == "auth" -> I18n.t("登录失效") to MaterialTheme.colorScheme.error
+    account.health == "credit" -> I18n.t("积分不足") to MaterialTheme.colorScheme.error
     // 「可用」只认真打通过一次对话；只拉过账单不算。
-    account.health == "ok" -> "可用" to MaterialTheme.colorScheme.primary
-    else -> "未验证" to MaterialTheme.colorScheme.onSurfaceVariant
+    account.health == "ok" -> I18n.t("可用") to MaterialTheme.colorScheme.primary
+    else -> I18n.t("未验证") to MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 // ------------------------------------------------------------------ //
@@ -647,10 +646,10 @@ private fun RecordsTab() {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(14.dp))
-            Text("还没有调用记录", style = MaterialTheme.typography.titleMedium)
+            Text(tr("还没有调用记录"), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "在客户端里发一次对话，这里就会记下模型、用量和耗时。",
+                tr("在客户端里发一次对话，这里就会记下模型、用量和耗时。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -698,18 +697,18 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("调用记录", style = MaterialTheme.typography.titleLarge)
+                Text(tr("调用记录"), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                    Text("清空")
+                    Text(tr("清空"))
                 }
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth().padding(end = 8.dp)) {
-                RecordStat("调用", records.size.toString(), Modifier.weight(1f))
+                RecordStat(tr("调用"), records.size.toString(), Modifier.weight(1f))
                 RecordStat("tokens", formatTokens(tokens), Modifier.weight(1f))
                 RecordStat(
-                    "积分",
+                    tr("积分"),
                     if (credits.isEmpty()) "—" else formatCreditNumber(credits.sum()),
                     Modifier.weight(1f),
                 )
@@ -718,7 +717,7 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
             HorizontalDivider(Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(10.dp))
             Text(
-                "积分按上游返回的数字统计，没返回就显示 —，不计入合计。",
+                tr("积分按上游返回的数字统计，没返回就显示 —，不计入合计。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 8.dp),
@@ -785,7 +784,7 @@ private fun RecordCard(record: CallRecord, onClick: () -> Unit, modifier: Modifi
             // 不靠空格和「·」去凑位置。
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    record.model.ifBlank { "未知模型" },
+                    record.model.ifBlank { tr("未知模型") },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -803,9 +802,9 @@ private fun RecordCard(record: CallRecord, onClick: () -> Unit, modifier: Modifi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (record.ok) {
-                        "输入 ${formatTokens(record.prompt)} · 输出 ${formatTokens(record.completion)} tokens"
+                        tr("输入 %s · 输出 %s tokens", formatTokens(record.prompt), formatTokens(record.completion))
                     } else {
-                        "失败 · ${record.detail.ifBlank { "上游错误" }}"
+                        tr("失败 · %s", record.detail.ifBlank { tr("上游错误") })
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = if (record.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
@@ -816,7 +815,7 @@ private fun RecordCard(record: CallRecord, onClick: () -> Unit, modifier: Modifi
                 if (record.ok) {
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        record.credits?.let { "${formatCreditNumber(it)} 积分" } ?: "积分 —",
+                        record.credits?.let { tr("%s 积分", formatCreditNumber(it)) } ?: tr("积分 —"),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -862,8 +861,41 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
             ) {
                 Column {
                     ListItem(
-                        headlineContent = { Text("强调色", style = MaterialTheme.typography.titleSmall) },
-                        supportingContent = { Text("固定几套，不跟系统取色", style = MaterialTheme.typography.bodySmall) },
+                        headlineContent = { Text(tr("语言"), style = MaterialTheme.typography.titleSmall) },
+                        supportingContent = {
+                            Text(
+                                Lang.entries.joinToString(" / ") { it.label },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                    )
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp)
+                            .padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Lang.entries.forEach { lang ->
+                            FilterChip(
+                                selected = state.lang == lang,
+                                onClick = { state.updateLang(lang) },
+                                label = { Text(lang.label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            ) {
+                Column {
+                    ListItem(
+                        headlineContent = { Text(tr("强调色"), style = MaterialTheme.typography.titleSmall) },
+                        supportingContent = { Text(tr("固定几套，不跟系统取色"), style = MaterialTheme.typography.bodySmall) },
                     )
                     Row(
                         Modifier.fillMaxWidth()
@@ -886,27 +918,26 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
             ) {
                 Column {
                     SettingSwitchRow(
-                        title = "启动时自动开启",
-                        value = "打开 App 就启动本地端点",
+                        title = tr("启动时自动开启"),
+                        value = tr("打开 App 就启动本地端点"),
                         checked = state.autoStart,
                         onCheckedChange = state::updateAutoStart,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingRow(
-                        title = "账号备份",
-                        value = "导出为 JSON（含明文 token）",
+                        title = tr("账号备份"),
+                        value = tr("导出为 JSON（含明文 token）"),
                         icon = Icons.Rounded.FileDownload,
                         onAction = onExport,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "${BuildConfig.VERSION_NAME} · dev")
+                    SettingRow(tr("版本"), "${BuildConfig.VERSION_NAME} · dev")
                 }
             }
         }
         item {
             Text(
-                "只驱动自己的账号。依赖 WorkBuddy 客户端的私有接口，不是官方 API；" +
-                    "使用可能违反服务条款，后果自负。与腾讯 / WorkBuddy 无关联。",
+                tr("只驱动自己的账号。依赖 WorkBuddy 客户端的私有接口，不是官方 API；使用可能违反服务条款，后果自负。与腾讯 / WorkBuddy 无关联。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(4.dp),
@@ -935,7 +966,7 @@ private fun AccentDot(accent: Accent, selected: Boolean, onClick: () -> Unit) {
         if (selected) {
             Icon(
                 Icons.Rounded.Check,
-                contentDescription = accent.label,
+                contentDescription = tr(accent.label),
                 tint = if (dark) Color(0xFF101413) else Color.White,
                 modifier = Modifier.size(17.dp),
             )
@@ -985,10 +1016,10 @@ private fun SettingRow(
 }
 
 private fun expiryText(account: Account): String = when {
-    account.expiresAtMillis == 0L -> "有效期未知"
-    account.expired -> "已过期"
+    account.expiresAtMillis == 0L -> I18n.t("有效期未知")
+    account.expired -> I18n.t("已过期")
     else -> {
         val days = (account.expiresAtMillis - System.currentTimeMillis()) / 86_400_000L
-        if (days >= 1) "$days 天后过期" else "今天过期"
+        if (days >= 1) I18n.t("%d 天后过期", days) else I18n.t("今天过期")
     }
 }

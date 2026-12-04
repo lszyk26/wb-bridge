@@ -69,8 +69,13 @@ class AppState(private val context: Context) {
     var accent by mutableStateOf(Accent.parse(store.accent()))
         private set
 
+    /** 设置项：界面语言，默认英文。 */
+    var lang by mutableStateOf(Lang.parse(store.lang()))
+        private set
+
     // 所有属性初始化完之后再跑：enrich 是异步的，但 refresh() 要用到上面的状态。
     init {
+        I18n.lang = lang
         CallLog.load(context)
         enrichAccounts()
         // 账号保活：App 活着的时候每半小时探一遍，掉线的能早点发现。
@@ -133,7 +138,7 @@ class AppState(private val context: Context) {
                         store.setActive(candidate)
                         withContext(Dispatchers.Main) {
                             refresh()
-                            note = "当前账号不可用，已切到「${candidate.label}」"
+                            note = I18n.t("当前账号不可用，已切到「%s」", candidate.label)
                         }
                     }
                 }
@@ -206,7 +211,7 @@ class AppState(private val context: Context) {
             withContext(Dispatchers.Main) {
                 refresh()
                 report = report?.copy(testing = false, ok = ok, bad = bad, unknown = unknown, switchedTo = switched)
-                if (switched != null) note = "当前账号不可用，已切到「$switched」"
+                if (switched != null) note = I18n.t("当前账号不可用，已切到「%s」", switched)
             }
         }
     }
@@ -214,6 +219,12 @@ class AppState(private val context: Context) {
     /** 明确不能用的状态；空 / 网络错误都不算。 */
     private fun isDead(account: Account): Boolean =
         account.health == "auth" || account.health == "restricted" || account.health == "credit"
+
+    fun updateLang(value: Lang) {
+        lang = value
+        I18n.lang = value
+        store.setLang(value.code)
+    }
 
     fun updateAccent(value: Accent) {
         accent = value
@@ -251,7 +262,7 @@ class AppState(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loginError = e.message ?: "无法发起授权"
+            loginError = e.message ?: I18n.t("无法发起授权")
             loginPhase = LoginPhase.IDLE
             return
         }
@@ -285,7 +296,7 @@ class AppState(private val context: Context) {
         }
 
         if (currentCoroutineContext().isActive) {
-            loginError = "授权超时，可以重试"
+            loginError = I18n.t("授权超时，可以重试")
             loginPhase = LoginPhase.IDLE
         }
     }
@@ -297,7 +308,7 @@ class AppState(private val context: Context) {
                 Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.onFailure {
-            loginError = "打开浏览器失败，可以复制链接手动打开"
+            loginError = I18n.t("打开浏览器失败，可以复制链接手动打开")
         }
     }
 
@@ -321,33 +332,33 @@ class AppState(private val context: Context) {
         loginPhase = LoginPhase.IDLE
         loginUrl = null
         loginOpen = false
-        note = "已添加 ${account.label}"
+        note = I18n.t("已添加 %s", account.label)
         enrichAccounts()
     }
 
     fun select(account: Account) {
         store.setActive(account)
         refresh()
-        note = "已切换到 ${account.label}"
+        note = I18n.t("已切换到 %s", account.label)
     }
 
     fun delete(account: Account) {
         store.delete(account)
         refresh()
-        note = "已删除 ${account.label}"
+        note = I18n.t("已删除 %s", account.label)
     }
 
     fun copy(label: String, text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
-        note = "已复制$label"
+        note = I18n.t("已复制%s", label)
     }
 
     fun startServer() {
         runCatching {
             context.startForegroundService(Intent(context, ServerService::class.java))
         }.onFailure {
-            ServerStatus.lastError = it.message ?: "无法启动服务"
+            ServerStatus.lastError = it.message ?: I18n.t("无法启动服务")
         }
     }
 

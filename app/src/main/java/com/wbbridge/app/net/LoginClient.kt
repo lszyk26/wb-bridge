@@ -3,6 +3,7 @@ package com.wbbridge.app.net
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
 import kotlinx.coroutines.CancellationException
+import com.wbbridge.app.ui.I18n
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -55,10 +56,10 @@ object LoginClient {
             body = "{}",
         )
         val data = JSONObject(body).optJSONObject("data")
-            ?: throw IllegalStateException("授权接口返回异常")
+            ?: throw IllegalStateException(I18n.t("授权接口返回异常"))
         val state = data.optString("state")
         val authUrl = data.optString("authUrl")
-        if (state.isBlank() || authUrl.isBlank()) throw IllegalStateException("缺少 state / authUrl")
+        if (state.isBlank() || authUrl.isBlank()) throw IllegalStateException(I18n.t("缺少 state / authUrl"))
         return Session(region, state, authUrl)
     }
 
