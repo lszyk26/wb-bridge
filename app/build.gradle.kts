@@ -16,6 +16,18 @@ android {
         versionName = "0.2.0"
     }
 
+    // 开发签名固定为仓库里的 dev-keystore.p12。
+    // CI 的 runner 每次都是新的，默认 debug 签名每次都会变，装不上覆盖包。
+    // 发布前换成自己的 jks（用 keystore.properties 或本地文件提供）。
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("dev-keystore.p12")
+            storePassword = "wb-bridge-dev-2026"
+            keyAlias = "wb-dev"
+            keyPassword = "wb-bridge-dev-2026"
+        }
+    }
+
     buildFeatures {
         compose = true
     }
@@ -23,6 +35,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
