@@ -1,0 +1,147 @@
+package com.wbbridge.app.server
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import com.wbbridge.app.MainActivity
+import com.wbbridge.app.R
+import com.wbbridge.app.account.AccountStore
+import com.wbbridge.app.net.ModelCatalog
+
+/**
+ * 把本地端点放进前台服务，避免 App 退到后台后进程被冻结。
+ *
+ * Android 15 对 dataSync 类型有 6 小时/天的上限，本地转发是长期在线的，
+ * 所以新系统用 specialUse；旧系统没有这个类型，回退到 dataSync。
+ */
+class ServerService : Service() {
+
+    private var server: LocalServer? = null
+    private lateinit var store: AccountStore
+
+    override fun onCreate() {
+        super.onCreate()
+        store = AccountStore(this)
+        ensureChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopServer()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startServer()
+        return START_STICKY
+    }
+
+    private fun startServer() {
+        if (server != null) return
+        startForegroundCompat("正在启动…")
+
+        val instance = LocalServer(
+            port = SERVER_PORT,
+            apiKey = { store.apiKey() },
+            account = { store.active() },
+        )
+        if (!instance.start()) {
+            ServerStatus.markStopped(ServerStatus.lastError ?: "端口 $SERVER_PORT 被占用")
+            stopSelf()
+            return
+        }
+
+        server = instance
+        ServerStatus.markRunning(SERVER_PORT)
+        ServerStatus.clearRequests()
+        notify("127.0.0.1:$SERVER_PORT/v1")
+
+        // 预热目录：客户端第一次拉 /v1/models 时不用等上游。
+        Thread {
+            store.active()?.let { account -> runCatching { ModelCatalog.list(account) } }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun stopServer() {
+        server?.stop()
+        server = null
+        ServerStatus.markStopped()
+    }
+
+    override fun onDestroy() {
+        server?.stop()
+        server = null
+        if (ServerStatus.running) ServerStatus.markStopped()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startForegroundCompat(text: String) {
+        val notification = buildNotification(text)
+        when {
+            Build.VERSION.SDK_INT >= 34 ->
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            Build.VERSION.SDK_INT >= 29 ->
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else -> startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun notify(text: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, ServerService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_server)
+            .setContentTitle("WB Bridge 本地端点")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                Notification.Action.Builder(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    "停止",
+                    stop,
+                ).build(),
+            )
+            .build()
+    }
+
+    private fun ensureChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, "本地端点", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "保持本地转发端点在后台运行"
+                setShowBadge(false)
+            },
+        )
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.wbbridge.app.server.STOP"
+        private const val CHANNEL = "wb-server"
+        private const val NOTIFICATION_ID = 1
+    }
+}

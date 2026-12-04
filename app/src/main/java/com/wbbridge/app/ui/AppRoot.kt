@@ -65,8 +65,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
+import com.wbbridge.app.server.SERVER_BASE_URL
+import com.wbbridge.app.server.ServerStatus
 
-private const val ENDPOINT = "http://127.0.0.1:8765/v1"
 private val TABS = listOf("账号", "接口", "记录")
 
 @Composable
@@ -249,7 +250,7 @@ private fun Tabs(state: AppState) {
     ) { tab ->
         when (tab) {
             0 -> AccountsTab(state)
-            1 -> EndpointTab(state)
+            1 -> EndpointScreen(state)
             else -> RecordsTab()
         }
     }
@@ -327,23 +328,27 @@ private fun AccountsTab(state: AppState) {
 
 @Composable
 private fun ConnectionBar(state: AppState) {
+    val running = ServerStatus.running
+    val dot by animateColorAsState(
+        targetValue = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(280, easing = LinearOutSlowInEasing),
+        label = "connectionDot",
+    )
+
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy("端点", ENDPOINT) },
+        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy("端点", SERVER_BASE_URL) },
     ) {
         Row(
             Modifier.padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(8.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outline),
-            )
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
             Spacer(Modifier.width(12.dp))
             Text(
-                "127.0.0.1:8765/v1",
+                SERVER_BASE_URL.removePrefix("http://"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -523,47 +528,6 @@ private fun AccountCard(
 }
 
 // ------------------------------------------------------------------ //
-// 接口
-// ------------------------------------------------------------------ //
-
-@Composable
-private fun EndpointTab(state: AppState) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            ) {
-                Column {
-                    SettingRow("端点", ENDPOINT, mono = true) {
-                        state.copy("端点", ENDPOINT)
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("密钥", state.apiKey, mono = true) {
-                        state.copy("密钥", state.apiKey)
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("端口", "8765")
-                }
-            }
-        }
-        item {
-            Text(
-                "客户端填 baseUrl 和 apiKey 即可。本地转发端点还没接入，下一版可调用。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-    }
-}
-
-// ------------------------------------------------------------------ //
 // 记录
 // ------------------------------------------------------------------ //
 
@@ -617,7 +581,7 @@ private fun SettingsScreen(state: AppState, onExport: () -> Unit) {
                         onAction = onExport,
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("版本", "0.5.0 · dev")
+                    SettingRow("版本", "0.6.0 · dev")
                 }
             }
         }

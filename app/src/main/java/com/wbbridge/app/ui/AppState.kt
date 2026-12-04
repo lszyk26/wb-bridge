@@ -13,6 +13,8 @@ import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.account.Region
 import com.wbbridge.app.net.LoginClient
+import com.wbbridge.app.server.ServerService
+import com.wbbridge.app.server.ServerStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -195,6 +197,19 @@ class AppState(private val context: Context) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
         note = "已复制$label"
+    }
+
+    fun startServer() {
+        runCatching {
+            context.startForegroundService(Intent(context, ServerService::class.java))
+        }.onFailure {
+            ServerStatus.lastError = it.message ?: "无法启动服务"
+        }
+    }
+
+    fun stopServer() {
+        context.stopService(Intent(context, ServerService::class.java))
+        ServerStatus.running = false
     }
 
     companion object {
