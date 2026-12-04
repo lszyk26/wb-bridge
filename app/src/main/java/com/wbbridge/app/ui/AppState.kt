@@ -35,11 +35,6 @@ class AppState(private val context: Context) {
     private val store = AccountStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    init {
-        CallLog.load(context)
-        enrichAccounts()
-    }
-
     private var accountsState by mutableStateOf(store.all())
     val accounts: List<Account> get() = accountsState
 
@@ -64,6 +59,12 @@ class AppState(private val context: Context) {
 
     var note by mutableStateOf<String?>(null)
     var pendingDelete by mutableStateOf<Account?>(null)
+
+    // 所有属性初始化完之后再跑：enrich 是异步的，但 refresh() 要用到上面的状态。
+    init {
+        CallLog.load(context)
+        enrichAccounts()
+    }
 
     data class ImportSummary(val added: Int, val updated: Int, val skipped: Int)
 
