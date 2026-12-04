@@ -16,8 +16,17 @@ name: build
 on:
   push:
     branches: [main]
+    # 只改文档不重新打包，省一轮构建
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'NOTICE'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'NOTICE'
   workflow_dispatch:
 
 permissions:
