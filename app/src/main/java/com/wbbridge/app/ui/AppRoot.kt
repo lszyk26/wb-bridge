@@ -94,6 +94,8 @@ fun AppRoot(state: AppState) {
     val backScope = rememberCoroutineScope()
     var lastBackAt by remember { mutableLongStateOf(0L) }
     val overlayOpen = state.importOpen || state.loginOpen || state.report != null || state.pendingDelete != null
+    // 协程里不能调 @Composable，先把文案取出来。
+    val exitHint = tr("再按一次退出")
 
     // 返回键分三级：关设置 / 回第一个 Tab / 再按一次才退出，避免误触直接杀掉。
     BackHandler(enabled = !overlayOpen) {
@@ -106,7 +108,7 @@ fun AppRoot(state: AppState) {
                     activity?.finish()
                 } else {
                     lastBackAt = now
-                    backScope.launch { snackbar.showSnackbar(tr("再按一次退出")) }
+                    backScope.launch { snackbar.showSnackbar(exitHint) }
                 }
             }
         }
