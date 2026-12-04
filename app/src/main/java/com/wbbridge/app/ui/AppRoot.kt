@@ -43,12 +43,11 @@ fun AppRoot(state: AppState) {
             context.contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) }
         }.getOrNull()
         if (text == null) {
-            state.importError = "读取文件失败"
             state.openImport()
+            state.importError = "读取文件失败"
         } else {
+            state.openImport()
             state.draft = text
-            state.importError = null
-            state.importOpen = true
         }
     }
 
