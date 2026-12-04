@@ -3,7 +3,8 @@ name: build
 # 私密仓库阶段也用 Actions 构建：本机没有 Android SDK 也能随时拿到 APK。
 # 构建失败时把编译错误摘出来开成 issue：Actions 的日志下载要过 Azure 签名，
 # 命令行取不到原文，issue 正文是唯一能直接读到的地方。
-# 构建成功后覆盖 dev release 里的固定文件名，手机上点一个地址就能下载。
+# 构建成功后覆盖 dev release 里的固定文件名，并同步推到自建下载站：
+#   https://dl.0lt.top/wb-bridge.apk
 #
 # 签名用仓库里的 dev-keystore.p12。CI 的 runner 是一次性的，默认 debug 签名
 # 每次构建都不同，会导致新包装不上旧包；固定密钥之后就能一直覆盖安装。
@@ -112,3 +113,32 @@ jobs:
           gh release upload dev wb-bridge-debug.apk --clobber
           gh release edit dev \
             --notes "最新构建：${VERSION} (${VCODE}) · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC') · 固定开发签名"
+
+      # 同步到自建下载站。GitHub Release 在国内会越下越慢（几 MB 掉到几 KB），
+      # 这里给一个固定地址：https://dl.0lt.top/wb-bridge.apk
+      # 用 wbdep 专用密钥（仓库 secret DEPLOY_SSH_KEY），只能写 /var/www/wb-dl。
+      - name: Publish to download server
+        if: steps.build.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DL_HOST: 186.241.74.146
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          SHA=$(git rev-parse --short HEAD)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DL_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          scp -q -i ~/.ssh/id_ed25519 "$APK" "wbdep@$DL_HOST:/var/www/wb-dl/wb-bridge.apk.new"
+          scp -q -i ~/.ssh/id_ed25519 "$APK" "wbdep@$DL_HOST:/var/www/wb-dl/wb-bridge-${VERSION}.apk.new"
+          printf '%s (%s) · %s · %s UTC\n' "$VERSION" "$VCODE" "$SHA" "$(date -u '+%Y-%m-%d %H:%M')" > version.txt
+          scp -q -i ~/.ssh/id_ed25519 version.txt "wbdep@$DL_HOST:/var/www/wb-dl/version.txt.new"
+
+          # 先传 .new 再原子改名，下载中的请求不会拿到半个文件；旧版本留 5 个
+          ssh -i ~/.ssh/id_ed25519 "wbdep@$DL_HOST" \
+            "cd /var/www/wb-dl && mv -f wb-bridge.apk.new wb-bridge.apk && mv -f wb-bridge-${VERSION}.apk.new wb-bridge-${VERSION}.apk && mv -f version.txt.new version.txt && ls -t wb-bridge-*.apk | tail -n +6 | xargs -r rm -f"
