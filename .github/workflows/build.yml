@@ -1,7 +1,8 @@
 name: build
 
 # 私密仓库阶段也用 Actions 构建：本机没有 Android SDK 也能随时拿到 APK。
-# 只产 debug 包，release 的签名等公开前再配。
+# 构建失败时把日志尾巴开成一个 issue：Actions 的日志下载要过 Azure 签名，
+# 命令行取不到原文，issue 正文是唯一能直接读到的地方。
 
 on:
   push:
@@ -12,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,9 +37,33 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Publish failure log
+        if: steps.build.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '```'
+            tail -c 20000 build.log
+            echo
+            echo '```'
+          } > failure.md
+          gh issue create --title "[ci] build failure ${GITHUB_RUN_ID}" --body-file failure.md || true
+
+      - name: Fail job when the build failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1
 
       - name: Rename APK
+        if: steps.build.outcome == 'success'
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           SHA=$(git rev-parse --short HEAD)
@@ -45,6 +71,7 @@ jobs:
              "app/build/outputs/apk/debug/wb-bridge-${VERSION}-${SHA}.apk"
 
       - name: Upload debug APK
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: wb-bridge-debug
