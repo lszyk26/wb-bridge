@@ -8,14 +8,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** 一次对话调用的结果。 */
+/**
+ * 一次对话调用的结果。
+ *
+ * [credits] 为 null 表示上游这次没返回积分字段——不是「0」，更不是「免费」。
+ */
 data class CallRecord(
     val at: Long,
     val model: String,
     val account: String,
     val prompt: Int,
     val completion: Int,
-    val credits: Double,
+    val credits: Double?,
     val durationMs: Long,
     val ok: Boolean,
     val detail: String = "",
@@ -28,7 +32,7 @@ data class CallRecord(
         put("account", account)
         put("prompt", prompt)
         put("completion", completion)
-        put("credits", credits)
+        put("credits", credits ?: JSONObject.NULL)
         put("durationMs", durationMs)
         put("ok", ok)
         put("detail", detail)
@@ -41,7 +45,7 @@ data class CallRecord(
             account = obj.optString("account"),
             prompt = obj.optInt("prompt"),
             completion = obj.optInt("completion"),
-            credits = obj.optDouble("credits", 0.0),
+            credits = if (obj.isNull("credits")) null else obj.optDouble("credits").takeUnless { it.isNaN() },
             durationMs = obj.optLong("durationMs"),
             ok = obj.optBoolean("ok", true),
             detail = obj.optString("detail"),

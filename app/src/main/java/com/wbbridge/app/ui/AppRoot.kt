@@ -593,7 +593,7 @@ private fun RecordsTab() {
             Text("还没有调用记录", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "在客户端里发一次对话，这里就会出现模型、tokens 与积分消耗。",
+                "在客户端里发一次对话，这里就会记下模型、用量和耗时。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -615,7 +615,8 @@ private fun RecordsTab() {
 @Composable
 private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
     val tokens = records.sumOf { it.totalTokens }
-    val credits = records.sumOf { it.credits }
+    // 只统计上游真的返回了积分的调用；没返回的不当 0，也不猜。
+    val credits = records.mapNotNull { it.credits }
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -628,10 +629,19 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
                 TextButton(onClick = onClear) { Text("清空") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                RecordStat(records.size.toString(), "次")
+                RecordStat(records.size.toString(), "次调用")
                 RecordStat(formatTokens(tokens), "tokens")
-                RecordStat(if (credits > 0) String.format(Locale.US, "%.2f", credits) else "0", "积分")
+                RecordStat(
+                    if (credits.isEmpty()) "—" else formatCreditNumber(credits.sum()),
+                    "积分",
+                )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "积分只统计上游返回了数字的调用；没返回就显示 —，不计入合计。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -674,7 +684,7 @@ private fun RecordCard(record: CallRecord) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (record.ok) {
-                        "${formatTokens(record.prompt)} in · ${formatTokens(record.completion)} out"
+                        "输入 ${formatTokens(record.prompt)} · 输出 ${formatTokens(record.completion)} tokens"
                     } else {
                         "失败 · ${record.detail.ifBlank { "上游错误" }}"
                     },
@@ -686,7 +696,7 @@ private fun RecordCard(record: CallRecord) {
                 )
                 if (record.ok) {
                     Text(
-                        if (record.credits > 0) String.format(Locale.US, "%.2f 积分", record.credits) else "免费",
+                        record.credits?.let { "${formatCreditNumber(it)} 积分" } ?: "积分 —",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -709,7 +719,11 @@ private fun formatTime(at: Long): String = RECORD_TIME.format(Date(at))
 private fun formatTokens(value: Int): String = String.format(Locale.US, "%,d", value)
 
 private fun formatDuration(ms: Long): String =
-    if (ms < 1000) "${ms}ms" else String.format(Locale.US, "%.1fs", ms / 1000.0)
+    if (ms < 1000) "$ms 毫秒" else String.format(Locale.US, "%.1f 秒", ms / 1000.0)
+
+/** 0 就写 0，别写 0.00；有小数才保留两位。 */
+private fun formatCreditNumber(value: Double): String =
+    if (value == 0.0) "0" else String.format(Locale.US, "%.2f", value)
 
 // ------------------------------------------------------------------ //
 // 设置

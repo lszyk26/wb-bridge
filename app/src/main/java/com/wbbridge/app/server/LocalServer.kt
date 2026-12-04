@@ -190,7 +190,7 @@ class LocalServer(
                         account = current.label,
                         prompt = 0,
                         completion = 0,
-                        credits = 0.0,
+                        credits = null,
                         durationMs = System.currentTimeMillis() - started,
                         ok = false,
                         detail = result.message.take(120),
@@ -222,7 +222,7 @@ class LocalServer(
                             account = current.label,
                             prompt = 0,
                             completion = 0,
-                            credits = 0.0,
+                            credits = null,
                             durationMs = System.currentTimeMillis() - started,
                             ok = false,
                             detail = (e.message ?: "连接中断").take(120),
@@ -265,7 +265,7 @@ class LocalServer(
         var finishReason: String? = null
         var promptTokens = 0
         var completionTokens = 0
-        var credits = 0.0
+        var credits: Double? = null
 
         result.stream.bufferedReader(Charsets.UTF_8).use { reader ->
             while (true) {
@@ -279,7 +279,7 @@ class LocalServer(
                 frame.optJSONObject("usage")?.let { usage ->
                     promptTokens = usage.optInt("prompt_tokens", promptTokens)
                     completionTokens = usage.optInt("completion_tokens", completionTokens)
-                    credits = usage.optDouble("credit", credits)
+                    credits = usage.creditValue() ?: credits
                 }
                 val choice = frame.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 choice.optString("finish_reason").takeIf { it.isNotEmpty() }?.let { finishReason = it }
@@ -406,7 +406,8 @@ class LocalServer(
     private data class Usage(
         val prompt: Int = 0,
         val completion: Int = 0,
-        val credits: Double = 0.0,
+        /** null = 上游没给积分字段；0.0 = 上游明确说这次 0 积分。 */
+        val credits: Double? = null,
     )
 
     /** 从流末尾扫出最后一个 usage 对象。 */
@@ -420,33 +421,39 @@ class LocalServer(
 
         fun usage(): Usage {
             val text = tail.toString()
-            val index = text.lastIndexOf("\"usage\"")
-            if (index < 0) return Usage()
-            val open = text.indexOf('{', index)
-            if (open < 0) return Usage()
-            var depth = 0
-            var end = -1
-            for (i in open until text.length) {
-                when (text[i]) {
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) {
-                            end = i
-                            break
+            // 分片里前面那些帧的 "usage" 都是 null，从后往前找第一个真对象；
+            // 只认带 tokens / credit 的，免得把 null 后面别的对象当成用量。
+            var from = text.length
+            while (from > 0) {
+                val index = text.lastIndexOf("\"usage\"", from - 1)
+                if (index < 0) return Usage()
+                from = index
+                val open = text.indexOf('{', index)
+                if (open < 0) continue
+                var depth = 0
+                var end = -1
+                for (i in open until text.length) {
+                    when (text[i]) {
+                        '{' -> depth++
+                        '}' -> {
+                            depth--
+                            if (depth == 0) {
+                                end = i
+                                break
+                            }
                         }
                     }
                 }
-            }
-            if (end < 0) return Usage()
-            return runCatching {
-                val obj = JSONObject(text.substring(open, end + 1))
-                Usage(
+                if (end < 0) continue
+                val obj = runCatching { JSONObject(text.substring(open, end + 1)) }.getOrNull() ?: continue
+                if (!obj.has("prompt_tokens") && !obj.has("completion_tokens") && !obj.has("credit")) continue
+                return Usage(
                     prompt = obj.optInt("prompt_tokens", 0),
                     completion = obj.optInt("completion_tokens", 0),
-                    credits = obj.optDouble("credit", 0.0),
+                    credits = obj.creditValue(),
                 )
-            }.getOrDefault(Usage())
+            }
+            return Usage()
         }
     }
 
@@ -454,4 +461,14 @@ class LocalServer(
         const val TAG = "WBBridge"
         const val MAX_BODY = 32 * 1024 * 1024
     }
+}
+
+/** 上游的积分字段：有的版本叫 credit，有的叫 credits；没给就是 null，不能当 0。 */
+private fun JSONObject.creditValue(): Double? {
+    for (key in arrayOf("credit", "credits", "total_credit")) {
+        if (!has(key) || isNull(key)) continue
+        val value = optDouble(key, Double.NaN)
+        if (!value.isNaN()) return value
+    }
+    return null
 }
