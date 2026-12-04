@@ -7,7 +7,7 @@ An Android app that bridges your WorkBuddy (China / Global) account to any OpenA
 The app runs a forwarding endpoint bound to the loopback interface on your phone. Point your client's `baseUrl`
 at it and you are done. No root, no desktop relay, no client modifications.
 
-Latest version: 0.12.0
+Latest version: 0.12.1
 
 This is an unofficial project. It is not affiliated with Tencent or WorkBuddy. Read
 [Compliance and disclaimer](#compliance-and-disclaimer) before use.
@@ -41,7 +41,7 @@ English | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 - Local endpoint: `/v1/models` and `/v1/chat/completions`; streams are passed through unchanged, non-stream requests are aggregated
 - Call log: model, input and output tokens, latency, credits returned by upstream, failure reason, detail view
 - Model filter: Pro-only models are hidden for free plans
-- Interface: Material 3, six fixed accent colors, optional start on launch, English / Chinese / Japanese
+- Interface: Material 3, six fixed accent colors, optional start on launch, Chinese (default) / English / Japanese
 
 ## Requirements
 

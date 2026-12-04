@@ -69,7 +69,7 @@ class AppState(private val context: Context) {
     var accent by mutableStateOf(Accent.parse(store.accent()))
         private set
 
-    /** 设置项：界面语言，默认英文。 */
+    /** 设置项：界面语言，默认中文。 */
     var lang by mutableStateOf(Lang.parse(store.lang()))
         private set
 

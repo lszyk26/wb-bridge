@@ -71,8 +71,8 @@ class AccountStore(context: Context) {
         }
     }
 
-    /** 界面语言，存 en / zh / ja，默认英文。 */
-    fun lang(): String = prefs.getString(KEY_LANG, "en").orEmpty()
+    /** 界面语言，存 en / zh / ja，默认中文。 */
+    fun lang(): String = prefs.getString(KEY_LANG, "zh").orEmpty()
 
     fun setLang(value: String) {
         prefs.edit().putString(KEY_LANG, value).apply()

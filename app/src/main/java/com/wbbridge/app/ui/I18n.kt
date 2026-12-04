@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 
 /**
- * 界面语言。默认英文，可切中文、日文。
+ * 界面语言。默认中文，可切英文、日文。
  *
  * 文案以中文原文为 key：中文直接用 key，英文/日文查表，查不到就回退中文。
  * 这样加一句新文案时最坏情况是显示中文，不会崩，也不会空字符串。
@@ -16,14 +16,14 @@ enum class Lang(val label: String, val code: String) {
 
     companion object {
         fun parse(raw: String?): Lang =
-            entries.firstOrNull { it.code.equals(raw?.trim(), true) || it.name.equals(raw?.trim(), true) } ?: EN
+            entries.firstOrNull { it.code.equals(raw?.trim(), true) || it.name.equals(raw?.trim(), true) } ?: ZH
     }
 }
 
 object I18n {
 
     @Volatile
-    var lang: Lang = Lang.EN
+    var lang: Lang = Lang.ZH
 
     private val TABLE = listOf(
         // 底部导航 / 通用
@@ -208,7 +208,7 @@ object I18n {
 }
 
 /** 当前语言；切换时触发重组。 */
-val LocalLang = compositionLocalOf { Lang.EN }
+val LocalLang = compositionLocalOf { Lang.ZH }
 
 @Composable
 fun tr(key: String, vararg args: Any): String = I18n.of(LocalLang.current, key, *args)
