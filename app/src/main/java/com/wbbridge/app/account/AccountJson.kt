@@ -2,68 +2,78 @@ package com.wbbridge.app.account
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /**
  * 账号 JSON 的读取与写出。
  *
- * 读取刻意宽容：导出包、裸数组、单对象、纯 token 数组都收，字段名常见的几种写法都认。
- * 导入是演示流程的第一步，卡在格式上比放过一个坏条目更糟——坏条目会单独标出来。
+ * 读取不定 schema：递归扫一遍文档，任何层级出现 token 字段就收一个账号；纯 JWT
+ * 字符串也能认。`cn` / `global` 这类分区键会把分区传给下层，所以 {"cn":[…]} 这种
+ * 写法不需要特别处理。坏条目不会阻止整次导入，重复的会单独计数。
  */
 object AccountJson {
 
-    data class Item(val account: Account?, val error: String?)
-
-    data class Result(val items: List<Item>, val fatal: String? = null) {
-        val accounts: List<Account> get() = items.mapNotNull { it.account }
-        val invalid: Int get() = items.count { it.error != null }
-    }
+    data class Result(val accounts: List<Account>, val skipped: Int = 0, val fatal: String? = null)
 
     fun parse(text: String, hint: Region? = null): Result {
         val cleaned = text.removePrefix("\uFEFF").trim()
-        if (cleaned.isEmpty()) return Result(emptyList(), "文件是空的")
-        return runCatching {
-            when (cleaned.first()) {
-                '[' -> finish(parseArray(JSONArray(cleaned), hint))
-                '{' -> finish(parseObject(JSONObject(cleaned), hint))
-                else -> Result(emptyList(), "不是 JSON：开头应当是 { 或 [")
-            }
-        }.getOrElse { Result(emptyList(), "JSON 解析失败：${it.message ?: "格式错误"}") }
-    }
+        if (cleaned.isEmpty()) return Result(emptyList(), fatal = "内容是空的")
 
-    private fun parseObject(root: JSONObject, hint: Region?): List<Item> {
-        root.optJSONArray("accounts")?.let { return parseArray(it, hint) }
-
-        val sections = ArrayList<Item>()
-        listOf("cn" to Region.CN, "global" to Region.GLOBAL).forEach { (key, region) ->
-            root.optJSONArray(key)?.let { sections += parseArray(it, region) }
-        }
-        if (sections.isNotEmpty()) return sections
-
-        return listOf(itemOf(root, hint))
-    }
-
-    private fun parseArray(array: JSONArray, hint: Region?): List<Item> =
-        (0 until array.length()).map { index ->
-            when (val value = array.opt(index)) {
-                is JSONObject -> itemOf(value, hint)
-                is String -> itemOf(JSONObject().put("accessToken", value.trim()), hint)
-                else -> Item(null, "第 ${index + 1} 项不是对象或字符串")
-            }
+        val root = runCatching { JSONTokener(cleaned).nextValue() }.getOrElse {
+            return Result(emptyList(), fatal = "JSON 解析失败：${it.message ?: "格式错误"}")
         }
 
-    private fun itemOf(obj: JSONObject, hint: Region?): Item {
-        val account = Account.fromJson(obj, hint) ?: return Item(null, "缺少 accessToken")
-        return Item(account, null)
-    }
+        val found = ArrayList<Account>()
+        scan(root, hint, found)
+        if (found.isEmpty()) {
+            return Result(emptyList(), fatal = "没有识别到账号：需要有 accessToken / token 字段，或 JWT 字符串")
+        }
 
-    /** 同一文件里重复的账号只保留第一条，后面的标成跳过。 */
-    private fun finish(items: List<Item>): Result {
+        val unique = ArrayList<Account>(found.size)
         val seen = HashSet<String>()
-        val deduped = items.map { item ->
-            val account = item.account ?: return@map item
-            if (seen.add(account.id)) item else Item(null, "与前面的账号重复（${account.id}）")
+        var skipped = 0
+        for (account in found) {
+            if (seen.add(account.id)) unique.add(account) else skipped++
         }
-        return Result(deduped)
+        return Result(unique, skipped)
+    }
+
+    private fun scan(value: Any?, hint: Region?, out: MutableList<Account>) {
+        when (value) {
+            is JSONObject -> scanObject(value, hint, out)
+            is JSONArray -> for (index in 0 until value.length()) scan(value.opt(index), hint, out)
+            is String -> tokenOf(value, hint)?.let(out::add)
+        }
+    }
+
+    private fun scanObject(obj: JSONObject, hint: Region?, out: MutableList<Account>) {
+        Account.fromJson(obj, hint)?.let {
+            out.add(it)
+            return
+        }
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            scan(obj.opt(key), regionHint(key, hint), out)
+        }
+    }
+
+    private fun regionHint(key: String, hint: Region?): Region? =
+        when (key.trim().lowercase()) {
+            "cn", "china", "domestic" -> Region.CN
+            "global", "intl", "international" -> Region.GLOBAL
+            else -> hint
+        }
+
+    private fun tokenOf(raw: String, hint: Region?): Account? {
+        val token = raw.trim()
+        if (!looksLikeJwt(token)) return null
+        return Account.fromJson(JSONObject().put("accessToken", token), hint)
+    }
+
+    private fun looksLikeJwt(value: String): Boolean {
+        val parts = value.split('.')
+        return parts.size == 3 && parts[0].startsWith("eyJ") && value.length in 40..4096
     }
 
     fun export(accounts: List<Account>): String {
