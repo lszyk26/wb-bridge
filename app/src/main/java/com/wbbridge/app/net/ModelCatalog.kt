@@ -27,11 +27,16 @@ object ModelCatalog {
         if (cached.isNotEmpty() && cachedRegion == account.region && now - cachedAt < TTL_MS) {
             return cached
         }
-        val fetched = fetch(account)
-        cached = fetched
-        cachedAt = now
-        cachedRegion = account.region
-        return fetched
+        return try {
+            val fetched = fetch(account)
+            cached = fetched
+            cachedAt = now
+            cachedRegion = account.region
+            fetched
+        } catch (e: Exception) {
+            // 上游抖一下不该让客户端看不到模型：同一分区有旧缓存就先给旧的。
+            if (cached.isNotEmpty() && cachedRegion == account.region) cached else throw e
+        }
     }
 
     private fun fetch(account: Account): List<String> {
@@ -52,12 +57,19 @@ object ModelCatalog {
                 setRequestProperty("User-Agent", Wire.CLI_UA)
             }
         }
-        val status = connection.responseCode
-        val text = try {
+
+        val status: Int
+        val text: String
+        try {
+            status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         } finally {
             connection.disconnect()
+        }
+
+        if (status == 401 || text.contains("12153") || text.contains("Offline user session")) {
+            throw IllegalStateException("账号登录已失效，请重新授权")
         }
         if (status !in 200..299) {
             throw IllegalStateException("HTTP $status ${text.take(120)}".trim())

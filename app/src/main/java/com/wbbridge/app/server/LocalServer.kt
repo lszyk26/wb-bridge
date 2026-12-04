@@ -98,8 +98,16 @@ class LocalServer(
                 val presented = headers["authorization"].orEmpty().trim()
                     .let { if (it.startsWith("Bearer ", ignoreCase = true)) it.substring(7).trim() else it }
                     .ifEmpty { headers["x-api-key"].orEmpty().trim() }
+                    .ifEmpty { headers["api-key"].orEmpty().trim() }
                 if (presented != apiKey()) {
                     send(output, 401, errorJson("invalid api key", "unauthorized"))
+                    return@use
+                }
+
+                // 绑定回环不等于只能被本机访问：网页可以把域名解析到 127.0.0.1
+                // 再发请求。要求 Host 是本机名，挡掉 DNS rebinding。
+                if (!hostAllowed(headers["host"])) {
+                    send(output, 403, errorJson("host not allowed", "host_not_allowed"))
                     return@use
                 }
 
@@ -133,6 +141,20 @@ class LocalServer(
         send(output, 200, "{\"object\":\"list\",\"data\":[$data]}")
     }
 
+    /** `Host` 必须是本机名字；没有 Host（HTTP/1.0）的请求放行。 */
+    private fun hostAllowed(host: String?): Boolean {
+        val value = host?.trim().orEmpty()
+        if (value.isEmpty()) return true
+        val name = if (value.startsWith("[")) {
+            value.substringBefore(']') + "]"
+        } else {
+            value.substringBefore(':')
+        }
+        return name.equals("127.0.0.1", ignoreCase = true) ||
+            name.equals("localhost", ignoreCase = true) ||
+            name == "[::1]"
+    }
+
     /** 读掉请求体，避免客户端在等我们收完时被 RST。 */
     private fun drain(input: InputStream, length: Int) {
         if (length <= 0) return
@@ -160,6 +182,7 @@ class LocalServer(
         val reason = when (code) {
             200 -> "OK"
             401 -> "Unauthorized"
+            403 -> "Forbidden"
             404 -> "Not Found"
             502 -> "Bad Gateway"
             else -> "Error"
