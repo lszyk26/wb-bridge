@@ -12,15 +12,19 @@ import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.AccountJson
 import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.account.Region
+import com.wbbridge.app.net.AccountInspector
 import com.wbbridge.app.net.LoginClient
 import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.ServerService
 import com.wbbridge.app.server.ServerStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class LoginPhase { IDLE, STARTING, WAITING }
@@ -29,9 +33,11 @@ enum class LoginPhase { IDLE, STARTING, WAITING }
 class AppState(private val context: Context) {
 
     private val store = AccountStore(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         CallLog.load(context)
+        enrichAccounts()
     }
 
     private var accountsState by mutableStateOf(store.all())
@@ -66,6 +72,42 @@ class AppState(private val context: Context) {
     fun refresh() {
         accountsState = store.all()
         activeState = store.active()
+    }
+
+    /**
+     * 给没有年龄的账号补一次账单信息。
+     *
+     * 导入包里带 addedAt / create_time 的账号在解析时就有 since，不会发请求；
+     * 只有 App 里登录的账号（没有这些字段）才需要这一下。
+     */
+    private fun enrichAccounts() {
+        if (enriching) return
+        enriching = true
+        scope.launch {
+            try {
+                store.all().forEach { account ->
+                    if (account.since > 0L) return@forEach
+                    val info = runCatching { AccountInspector.inspect(account) }.getOrNull() ?: return@forEach
+                    val updated = account.copy(
+                        since = info.since.takeIf { it > 0L } ?: account.since,
+                        health = info.health.ifBlank { account.health },
+                        restricted = when (info.health) {
+                            "restricted" -> true
+                            "ok" -> false
+                            else -> account.restricted
+                        },
+                        lastChecked = if (info.health.isNotEmpty()) System.currentTimeMillis() else account.lastChecked,
+                    )
+                    if (updated != account) {
+                        store.update(updated)
+                        withContext(Dispatchers.Main) { refresh() }
+                    }
+                    delay(250)
+                }
+            } finally {
+                enriching = false
+            }
+        }
     }
 
     fun openImport() {
@@ -184,6 +226,7 @@ class AppState(private val context: Context) {
         loginUrl = null
         loginOpen = false
         note = "已添加 ${account.label}"
+        enrichAccounts()
     }
 
     fun select(account: Account) {
@@ -220,5 +263,8 @@ class AppState(private val context: Context) {
     companion object {
         private const val POLL_INTERVAL_MS = 2_000L
         private const val LOGIN_TIMEOUT_MS = 5 * 60_000L
+
+        @Volatile
+        private var enriching = false
     }
 }

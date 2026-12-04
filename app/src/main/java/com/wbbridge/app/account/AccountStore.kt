@@ -53,6 +53,15 @@ class AccountStore(context: Context) {
         return Report(added, updated)
     }
 
+    /** 原地更新一个账号（补 since / health 时用）。 */
+    fun update(account: Account) {
+        val current = read(account.region).toMutableList()
+        val index = current.indexOfFirst { it.id == account.id }
+        if (index < 0) return
+        current[index] = account
+        write(account.region, current)
+    }
+
     fun delete(account: Account) {
         val remaining = read(account.region).filterNot { it.id == account.id }
         write(account.region, remaining)

@@ -1,7 +1,10 @@
 package com.wbbridge.app.account
 
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 /** 两套独立的账号体系，各有各的 host 和 token。 */
 enum class Region(val label: String, val slug: String) {
@@ -27,6 +30,9 @@ enum class Region(val label: String, val slug: String) {
 /**
  * 一份账号。id 由 region + uid 决定，所以重复导入是更新而不是新增；没有 uid 时退化到
  * token 摘要，保证同一条 token 仍然落到同一个 id 上。
+ *
+ * since 是账号最早可见的时间（首个套餐创建时间，或导入包里带的 addedAt），用来分
+ * 老号/新号；health 是最近一次上游检查的结果（ok / restricted / auth）。
  */
 data class Account(
     val id: String,
@@ -39,6 +45,10 @@ data class Account(
     val domain: String = "",
     val enterpriseId: String? = null,
     val source: String = "import",
+    val since: Long = 0L,
+    val health: String = "",
+    val restricted: Boolean = false,
+    val lastChecked: Long = 0L,
 ) {
     val label: String
         get() = nickname.ifBlank { uid.take(8) }.ifBlank { id.take(12) }
@@ -54,6 +64,12 @@ data class Account(
     val expired: Boolean
         get() = expiresAtMillis > 0L && expiresAtMillis <= System.currentTimeMillis()
 
+    /** 账号年龄（天）；未知返回 -1。 */
+    val ageDays: Long
+        get() = if (since <= 0L) -1L else (System.currentTimeMillis() - since) / 86_400_000L
+
+    val isOld: Boolean get() = ageDays >= 30L
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("region", region.slug)
@@ -65,6 +81,10 @@ data class Account(
         put("domain", domain)
         put("enterpriseId", enterpriseId.orEmpty())
         put("source", source)
+        put("since", since)
+        put("health", health)
+        put("restricted", restricted)
+        put("lastChecked", lastChecked)
     }
 
     companion object {
@@ -82,6 +102,14 @@ data class Account(
             "uid", "userId", "user_id", "sub", "accountId", "account_id",
             "uin", "openId", "open_id",
         )
+
+        /** 可能表示“账号最早时间”的键。 */
+        private val TIME_KEYS = setOf(
+            "addedAt", "create_time", "createTime", "CreateTime",
+            "createdAt", "created_at", "registerTime", "registrationTime",
+        )
+
+        private const val MIN_TIME = 1_577_836_800_000L // 2020-01-01
 
         /**
          * 从任意形状的对象里抠一个账号出来。字段名不区分大小写，token 允许带
@@ -116,6 +144,18 @@ data class Account(
                 if (uid.isNotBlank()) "${region.name}:${uid.take(8)}" else "${region.name}:${token.hashCode()}"
             }
 
+            val health = obj.optString("health").trim()
+            val storedSince = obj.optLong("since", 0L)
+            val since = if (storedSince > 0L) storedSince else earliestTime(obj)
+            val parsedRestricted = obj.optBoolean("restricted", false) ||
+                obj.optBoolean("accountBanned", false) ||
+                restrictedUntil(obj) > System.currentTimeMillis()
+            val restricted = when (health) {
+                "ok" -> false
+                "restricted" -> true
+                else -> parsedRestricted
+            }
+
             return Account(
                 id = id,
                 region = region,
@@ -127,6 +167,10 @@ data class Account(
                 domain = domain,
                 enterpriseId = enterprise.ifBlank { null },
                 source = obj.optString("source").ifBlank { "import" },
+                since = since,
+                health = health,
+                restricted = restricted,
+                lastChecked = obj.optLong("lastChecked", 0L),
             )
         }
 
@@ -134,6 +178,61 @@ data class Account(
         fun uidFromToken(token: String): String = Jwt.claims(token)?.optString("sub").orEmpty()
 
         fun expiryFromToken(token: String): Long = Jwt.claims(token)?.optLong("exp", 0L) ?: 0L
+
+        private fun restrictedUntil(obj: JSONObject): Long {
+            val raw = obj.optLong("restrictedUntil", 0L)
+            if (raw <= 0L) return 0L
+            return if (raw > 1_000_000_000_000L) raw else raw * 1000L
+        }
+
+        /**
+         * 递归找账号对象里最早的时间：套餐的 create_time / CreateTime，或 addedAt。
+         * 这些值就是上游能拿到的“账号起点”，比导入时间更接近注册时间。
+         */
+        private fun earliestTime(root: JSONObject): Long {
+            var best = Long.MAX_VALUE
+            val limit = System.currentTimeMillis() + 86_400_000L
+
+            fun visit(value: Any?) {
+                when (value) {
+                    is JSONObject -> {
+                        val keys = value.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val child = value.opt(key)
+                            if (key in TIME_KEYS) {
+                                parseTime(child)?.let { if (it in MIN_TIME..limit) best = minOf(best, it) }
+                            }
+                            visit(child)
+                        }
+                    }
+                    is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
+                }
+            }
+
+            visit(root)
+            return if (best == Long.MAX_VALUE) 0L else best
+        }
+
+        private fun parseTime(value: Any?): Long? = when (value) {
+            is Number -> normalizeEpoch(value.toLong())
+            is String -> {
+                val text = value.trim()
+                if (text.isEmpty()) null
+                else normalizeEpoch(text.toLongOrNull() ?: -1L) ?: parseTimeText(text)
+            }
+            else -> null
+        }
+
+        private fun normalizeEpoch(raw: Long): Long? = when {
+            raw > 1_000_000_000_000L -> raw
+            raw > 1_000_000_000L -> raw * 1000L
+            else -> null
+        }
+
+        private fun parseTimeText(text: String): Long? = runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(text)?.time
+        }.getOrNull()
 
         private fun hostOf(raw: String): String {
             var value = raw.trim()
