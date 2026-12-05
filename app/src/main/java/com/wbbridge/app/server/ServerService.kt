@@ -15,6 +15,7 @@ import com.wbbridge.app.account.AccountStore
 import com.wbbridge.app.net.AccountKeeper
 import com.wbbridge.app.ui.I18n
 import com.wbbridge.app.ui.Lang
+import com.wbbridge.app.net.AccountInspector
 import com.wbbridge.app.net.ModelCatalog
 
 /**
@@ -26,6 +27,8 @@ import com.wbbridge.app.net.ModelCatalog
 class ServerService : Service() {
 
     private var server: LocalServer? = null
+    @Volatile
+    private var lastCreditRefresh = 0L
     private lateinit var store: AccountStore
 
     override fun onCreate() {
@@ -57,7 +60,12 @@ class ServerService : Service() {
             port = SERVER_PORT,
             apiKey = { store.apiKey() },
             account = { store.active() },
-            onCall = { record -> CallLog.add(applicationContext, record) },
+            onCall = { record ->
+                CallLog.add(applicationContext, record)
+                // 余额只能从账单接口拿：每次调用后顺手拉一次（不花积分），
+                // 免得界面上一直停在上次打开 App 时的数字。
+                refreshCreditAsync()
+            },
             onAccountIssue = { health -> handleAccountIssue(health) },
         )
         if (!instance.start()) {
@@ -74,6 +82,31 @@ class ServerService : Service() {
         // 预热目录：客户端第一次拉 /v1/models 时不用等上游。
         Thread {
             store.active()?.let { account -> runCatching { ModelCatalog.list(account) } }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 拉一次账单更新当前账号的余额；失败就算了，不打扰请求。 */
+    private fun refreshCreditAsync() {
+        // 客户端可能连着发十几条，别每条都去打账单接口。
+        val now = System.currentTimeMillis()
+        if (now - lastCreditRefresh < CREDIT_REFRESH_GAP_MS) return
+        lastCreditRefresh = now
+        Thread {
+            val current = store.active() ?: return@Thread
+            val info = runCatching { AccountInspector.inspect(current) }.getOrNull() ?: return@Thread
+            if (!info.creditKnown) return@Thread
+            store.update(
+                current.copy(
+                    creditKnown = true,
+                    creditRemain = info.creditRemain,
+                    creditTotal = info.creditTotal,
+                    creditBonus = info.creditBonus,
+                    creditResetAt = info.creditResetAt.takeIf { it > 0L } ?: current.creditResetAt,
+                    creditAt = System.currentTimeMillis(),
+                    plan = info.plan.ifBlank { current.plan },
+                ),
+            )
+            AccountKeeper.onChanged?.invoke()
         }.apply { isDaemon = true }.start()
     }
 
@@ -174,5 +207,6 @@ class ServerService : Service() {
         const val ACTION_STOP = "com.wbbridge.app.server.STOP"
         private const val CHANNEL = "wb-server"
         private const val NOTIFICATION_ID = 1
+        private const val CREDIT_REFRESH_GAP_MS = 20_000L
     }
 }

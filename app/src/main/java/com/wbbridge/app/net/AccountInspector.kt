@@ -17,10 +17,24 @@ import java.util.TimeZone
  *
  * 上游没有字面的 registerTime，但套餐的 CreateTime 就是账号第一次拿到额度的
  * 时间，用它当“账号起点”比导入时间准；同时能顺带看出账号是否被限制。
+ *
+ * 余额也在这里读：`CycleCapacityRemainPrecise / CycleCapacitySizePrecise` 是本期
+ * 剩余与总量，`CycleEndTime` 是重置时间；Bonus Pack 这类赠送额度单独累加。
+ * 对话响应里的 `usage.credit` 只代表**这一次**扣了多少，拿它当余额会一直是 0。
  */
 object AccountInspector {
 
-    data class Info(val since: Long, val health: String, val message: String = "", val plan: String = "")
+    data class Info(
+        val since: Long,
+        val health: String,
+        val message: String = "",
+        val plan: String = "",
+        val creditKnown: Boolean = false,
+        val creditRemain: Double = 0.0,
+        val creditTotal: Double = 0.0,
+        val creditBonus: Double = 0.0,
+        val creditResetAt: Long = 0L,
+    )
 
     fun inspect(account: Account): Info {
         val region = account.region
@@ -80,20 +94,68 @@ object AccountInspector {
         val accounts = data?.optJSONArray("Accounts") ?: JSONArray()
         var earliest = Long.MAX_VALUE
         var plan = ""
+        // 主套餐：名字里带 Plan 的那条（Free Plan Subscription / Pro Plan …）。
+        var mainRemain = 0.0
+        var mainTotal = 0.0
+        var mainReset = 0L
+        var mainFound = false
+        var bonus = 0.0
         for (i in 0 until accounts.length()) {
             val row = accounts.optJSONObject(i) ?: continue
             val create = row.optLong("CreateTime", 0L)
             if (create in MIN_TIME..(System.currentTimeMillis() + 86_400_000L)) {
                 earliest = minOf(earliest, create)
             }
-            // 主套餐优先取名字里带 Plan 的；Bonus Pack 之类只是赠额，不代表套餐档位。
             val name = row.optString("PackageName").trim()
             if (name.isNotEmpty()) {
                 if (plan.isEmpty()) plan = name
                 else if (!plan.contains("plan", true) && name.contains("plan", true)) plan = name
             }
+            val remain = row.optDoublePrecise("CycleCapacityRemainPrecise")
+            val total = row.optDoublePrecise("CycleCapacitySizePrecise")
+            val active = row.optInt("Status", 0) == 0
+            if (name.contains("plan", true)) {
+                if (!mainFound || (active && mainRemain <= 0.0)) {
+                    mainFound = true
+                    mainRemain = remain
+                    mainTotal = total
+                    mainReset = parseTime(row.optString("CycleEndTime"))
+                }
+            } else if (active) {
+                // Bonus Pack / 赠送包：过期的不算，免得把已经用完的 30 积分算进余额。
+                bonus += remain
+            }
         }
-        return Info(if (earliest == Long.MAX_VALUE) 0L else earliest, "ok", "", plan)
+
+        return Info(
+            since = if (earliest == Long.MAX_VALUE) 0L else earliest,
+            health = "ok",
+            plan = plan,
+            creditKnown = mainFound,
+            creditRemain = mainRemain,
+            creditTotal = mainTotal,
+            creditBonus = bonus,
+            creditResetAt = mainReset,
+        )
+    }
+
+    /** 优先读 precise 字段（保留小数），没有就退回整数版本。 */
+    private fun JSONObject.optDoublePrecise(key: String): Double {
+        if (!has(key) || isNull(key)) return 0.0
+        val raw = optString(key).trim()
+        val precise = raw.toDoubleOrNull()
+        if (precise != null) return precise
+        return optDouble(key, 0.0)
+    }
+
+    private fun parseTime(text: String): Long {
+        val value = text.trim()
+        if (value.isEmpty()) return 0L
+        return runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+            }.parse(value)?.time ?: 0L
+        }.getOrDefault(0L)
     }
 
     private fun format(date: Date): String =

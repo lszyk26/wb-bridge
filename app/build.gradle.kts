@@ -12,8 +12,8 @@ android {
         applicationId = "com.wbbridge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.12.1"
+        versionCode = 19
+        versionName = "0.13.0"
     }
 
     // 开发签名固定为仓库里的 dev-keystore.p12。

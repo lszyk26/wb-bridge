@@ -236,7 +236,7 @@ fun RecordSheet(record: CallRecord, onDismiss: () -> Unit) {
             RecordRow(tr("输入"), "${formatTokens(record.prompt)} tokens")
             RecordRow(tr("输出"), "${formatTokens(record.completion)} tokens")
             RecordRow(tr("合计"), "${formatTokens(record.prompt + record.completion)} tokens")
-            RecordRow(tr("积分"), record.credits?.let { tr("%s 积分", formatCreditNumber(it)) } ?: tr("上游没返回"))
+            RecordRow(tr("消耗"), record.credits?.let { tr("%s 积分", formatCreditNumber(it)) } ?: tr("上游没返回"))
             if (!record.ok && record.detail.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
                 Text(

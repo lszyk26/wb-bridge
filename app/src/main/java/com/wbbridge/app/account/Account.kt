@@ -53,6 +53,15 @@ data class Account(
     val plan: String = "",
     /** 最近一次真实对话探测的时间；0 表示从没验过，「可用」只认这个。 */
     val probedAt: Long = 0L,
+    /** 账单里的本期积分；creditKnown=false 表示还没拉到过，界面显示「—」。 */
+    val creditKnown: Boolean = false,
+    val creditRemain: Double = 0.0,
+    val creditTotal: Double = 0.0,
+    /** Bonus Pack 之类赠送额度的剩余，单独算，不混进套餐。 */
+    val creditBonus: Double = 0.0,
+    /** 本期额度重置时间；0 表示未知。 */
+    val creditResetAt: Long = 0L,
+    val creditAt: Long = 0L,
 ) {
     val label: String
         get() = nickname.ifBlank { uid.take(8) }.ifBlank { id.take(12) }
@@ -99,6 +108,12 @@ data class Account(
         put("lastChecked", lastChecked)
         put("plan", plan)
         put("probedAt", probedAt)
+        put("creditKnown", creditKnown)
+        put("creditRemain", creditRemain)
+        put("creditTotal", creditTotal)
+        put("creditBonus", creditBonus)
+        put("creditResetAt", creditResetAt)
+        put("creditAt", creditAt)
     }
 
     companion object {
@@ -187,6 +202,12 @@ data class Account(
                 lastChecked = obj.optLong("lastChecked", 0L),
                 plan = obj.optString("plan"),
                 probedAt = obj.optLong("probedAt", 0L),
+                creditKnown = obj.optBoolean("creditKnown", false),
+                creditRemain = obj.optDouble("creditRemain", 0.0),
+                creditTotal = obj.optDouble("creditTotal", 0.0),
+                creditBonus = obj.optDouble("creditBonus", 0.0),
+                creditResetAt = obj.optLong("creditResetAt", 0L),
+                creditAt = obj.optLong("creditAt", 0L),
             )
         }
 

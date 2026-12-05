@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -290,7 +291,7 @@ private fun Tabs(state: AppState) {
         when (tab) {
             0 -> AccountsTab(state)
             1 -> EndpointScreen(state)
-            else -> RecordsTab()
+            else -> RecordsTab(state)
         }
     }
 }
@@ -336,6 +337,13 @@ private fun AccountsTab(state: AppState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
+                IconButton(onClick = { state.refreshNow() }) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = tr("刷新"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 TextButton(onClick = { state.openLogin() }) {
                     Text(tr("授权登录"))
                 }
@@ -511,10 +519,12 @@ private fun AccountCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
+                // 名字单独占一行、能省略，徽章永远排在后面：长邮箱账号也不会把「新号」挤成两行。
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         account.label,
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -534,6 +544,8 @@ private fun AccountCard(
                                     Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -548,20 +560,24 @@ private fun AccountCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 val status = statusOf(account)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(status.second))
                     Spacer(Modifier.width(5.dp))
-                    Text(status.first, style = MaterialTheme.typography.labelSmall, color = status.second)
+                    Text(status.first, style = MaterialTheme.typography.labelSmall, color = status.second, maxLines = 1)
                     if (account.expiresAtMillis > 0L) {
                         Text(
                             " · ${expiryText(account)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                CreditLine(account)
             }
             Icon(
                 Icons.Rounded.CheckCircle,
@@ -592,6 +608,68 @@ private fun AccountCard(
     }
 }
 
+/**
+ * 账号卡片上的本期积分。
+ *
+ * 余额只能从账单接口拿（`CycleCapacityRemainPrecise`）；对话返回的 `usage.credit`
+ * 是这一次扣了多少，免费模型永远是 0——拿它当余额会显示成「0 积分」。
+ * 还没拉到账单时显示 —，不写 0。
+ */
+@Composable
+private fun CreditLine(account: Account) {
+    if (!account.creditKnown) {
+        Text(
+            tr("积分 —"),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val total = account.creditTotal
+    val remain = account.creditRemain
+    val ratio = if (total > 0.0) (remain / total).toFloat().coerceIn(0f, 1f) else 0f
+    val low = total > 0.0 && ratio <= 0.15f
+    val color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("积分 %s / %s", formatCreditBalance(remain), formatCreditBalance(total)),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (account.creditBonus > 0.0) {
+                Text(
+                    tr(" · 赠送 %s", formatCreditBalance(account.creditBonus)),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            if (account.creditResetAt > 0L) {
+                Text(
+                    tr(" · %s 重置", formatResetDate(account.creditResetAt)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (total > 0.0) {
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { ratio },
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                color = color,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun AgeChip(account: Account) {
     val days = account.ageDays
@@ -611,6 +689,8 @@ private fun AgeChip(account: Account) {
             Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
             style = MaterialTheme.typography.labelSmall,
             color = if (old) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -630,8 +710,11 @@ private fun statusOf(account: Account): Pair<String, Color> = when {
 // 记录
 // ------------------------------------------------------------------ //
 
+/** 记录列表一次铺多少条。 */
+private const val PAGE = 100
+
 @Composable
-private fun RecordsTab() {
+private fun RecordsTab(state: AppState) {
     val context = LocalContext.current
     val records = CallLog.records
     var selected by remember { mutableStateOf<CallRecord?>(null) }
@@ -660,15 +743,19 @@ private fun RecordsTab() {
         return
     }
 
+    // 记录最多留 5000 条，一次全铺出来滚动会发涩；先给 100 条，往下翻再放。
+    var shown by remember { mutableStateOf(PAGE) }
+    val visible = remember(records, shown) { records.take(shown) }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { RecordsSummary(records) { CallLog.clear(context) } }
-        records.groupBy { dayKey(it.at) }.forEach { (day, rows) ->
+        item { RecordsSummary(records, state.active) { CallLog.clear(context) } }
+        visible.groupBy { dayKey(it.at) }.forEach { (day, rows) ->
             item(key = "day-$day") { DayHeader(dayLabel(day)) }
-            items(rows) { record ->
+            itemsIndexed(rows) { index, record ->
                 RecordCard(
                     record = record,
                     onClick = { selected = record },
@@ -680,6 +767,19 @@ private fun RecordsTab() {
                 )
             }
         }
+        if (records.size > visible.size) {
+            item(key = "more") {
+                val rest = records.size - visible.size
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    OutlinedButton(onClick = { shown += PAGE }, shape = MaterialTheme.shapes.large) {
+                        Text(tr("显示更多（还有 %d 条）", rest))
+                    }
+                }
+            }
+        }
     }
 
     selected?.let { record ->
@@ -688,7 +788,7 @@ private fun RecordsTab() {
 }
 
 @Composable
-private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
+private fun RecordsSummary(records: List<CallRecord>, active: Account?, onClear: () -> Unit) {
     val tokens = records.sumOf { it.totalTokens }
     // 只统计上游真的返回了积分的调用；没返回的不当 0，也不猜。
     val credits = records.mapNotNull { it.credits }
@@ -707,10 +807,10 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth().padding(end = 8.dp)) {
-                RecordStat(tr("调用"), records.size.toString(), Modifier.weight(1f))
-                RecordStat("tokens", formatTokens(tokens), Modifier.weight(1f))
+                RecordStat(tr("调用"), formatTokensCompact(records.size.toLong()), Modifier.weight(1f))
+                RecordStat("tokens", formatTokensCompact(tokens), Modifier.weight(1f))
                 RecordStat(
-                    tr("积分"),
+                    tr("消耗"),
                     if (credits.isEmpty()) "—" else formatCreditNumber(credits.sum()),
                     Modifier.weight(1f),
                 )
@@ -718,8 +818,61 @@ private fun RecordsSummary(records: List<CallRecord>, onClear: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(10.dp))
+            // 余额是账号当前的，不是历史累计：单独一行，带进度条和重置时间。
+            if (active != null && active.creditKnown) {
+                val total = active.creditTotal
+                val remain = active.creditRemain
+                val ratio = if (total > 0.0) (remain / total).toFloat().coerceIn(0f, 1f) else 0f
+                val low = total > 0.0 && ratio <= 0.15f
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        tr("本期余额"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        tr("%s / %s", formatCreditBalance(remain), formatCreditBalance(total)),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (active.creditBonus > 0.0) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            tr("+ 赠送 %s", formatCreditBalance(active.creditBonus)),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        active.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(4.dp).clip(CircleShape),
+                    color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                if (active.creditResetAt > 0L) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        tr("%s 重置", formatResetDate(active.creditResetAt)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Text(
-                tr("积分按上游返回的数字统计，没返回就显示 —，不计入合计。"),
+                tr("「消耗」按上游每次返回的扣费累加；余额来自账单接口，还没拉到就显示 —。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 8.dp),
@@ -804,7 +957,7 @@ private fun RecordCard(record: CallRecord, onClick: () -> Unit, modifier: Modifi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (record.ok) {
-                        tr("输入 %s · 输出 %s tokens", formatTokens(record.prompt), formatTokens(record.completion))
+                        tr("输入 %s · 输出 %s tokens", formatTokensCompact(record.prompt), formatTokensCompact(record.completion))
                     } else {
                         tr("失败 · %s", record.detail.ifBlank { tr("上游错误") })
                     },

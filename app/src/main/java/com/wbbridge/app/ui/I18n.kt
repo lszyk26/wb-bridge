@@ -64,13 +64,23 @@ object I18n {
         Triple("点右下角导入 JSON，或从上方授权登录。", "Tap Import to paste JSON, or sign in above.", "右下の「インポート」で JSON を読み込むか、上からログインしてください。"),
         Triple("切回「全部」看看。", "Switch back to All.", "「すべて」に戻って確認してください。"),
         Triple("复制端点", "Copy endpoint", "エンドポイントをコピー"),
+        Triple("刷新", "Refresh", "更新"),
+        Triple("已刷新", "Refreshed", "更新しました"),
 
         // 记录页
         Triple("调用记录", "Call log", "呼び出し履歴"),
         Triple("清空", "Clear", "消去"),
         Triple("调用", "Calls", "回数"),
         Triple("积分", "Credits", "クレジット"),
-        Triple("积分按上游返回的数字统计，没返回就显示 —，不计入合计。", "Credits come from the upstream response. Missing values show as — and are excluded from the total.", "クレジットは上流の返却値のみを集計します。返却がない場合は — と表示し、合計に含めません。"),
+        Triple("「消耗」按上游每次返回的扣费累加；余额来自账单接口，还没拉到就显示 —。", "Spent sums the per-call charges reported upstream; the balance comes from the billing API and shows — until fetched.", "「消費」は上流が返す都度の課金を合計したものです。残高は課金 API から取得し、未取得の間は — と表示します。"),
+        Triple("消耗", "Spent", "消費"),
+        Triple("本期余额", "Balance", "今期の残高"),
+        Triple("积分 %s / %s", "Credits %s / %s", "クレジット %s / %s"),
+        Triple("%s / %s", "%s / %s", "%s / %s"),
+        Triple(" · 赠送 %s", " · Bonus %s", " · ボーナス %s"),
+        Triple("+ 赠送 %s", "+ Bonus %s", "+ ボーナス %s"),
+        Triple(" · %s 重置", " · resets %s", " · %s リセット"),
+        Triple("%s 重置", "Resets %s", "%s リセット"),
         Triple("今天", "Today", "今日"),
         Triple("昨天", "Yesterday", "昨日"),
         Triple("还没有调用记录", "No calls yet", "呼び出し履歴はまだありません"),
@@ -81,6 +91,7 @@ object I18n {
         Triple("未知模型", "Unknown model", "不明なモデル"),
         Triple("上游错误", "Upstream error", "上流エラー"),
         Triple("再按一次退出", "Press back again to exit", "もう一度戻るで終了します"),
+        Triple("显示更多（还有 %d 条）", "Show more (%d left)", "さらに表示（残り %d 件）"),
 
         // 设置
         Triple("语言", "Language", "言語"),

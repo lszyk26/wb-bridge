@@ -119,10 +119,13 @@ class AppState(private val context: Context) {
                 val now = System.currentTimeMillis()
                 val activeId = store.active()?.id
                 store.all().forEach { account ->
-                    val fresh = account.probedAt > 0L && now - account.probedAt < 12 * 3600_000L
-                    if (fresh) return@forEach
+                    // 账单每 2 分钟就可以重拉一次（不花积分），余额靠它刷新；
+                    // 真打对话很贵，12 小时内验过的跳过。
+                    val probeFresh = account.probedAt > 0L && now - account.probedAt < 12 * 3600_000L
+                    val creditFresh = account.creditKnown && now - account.creditAt < 2 * 60_000L
+                    if (probeFresh && creditFresh) return@forEach
                     // 打开 App 只验当前号和从没验过的；其余交给保活线程慢慢验，别一次打一堆对话。
-                    val probe = account.probedAt == 0L || account.id == activeId
+                    val probe = !probeFresh && (account.probedAt == 0L || account.id == activeId)
                     val updated = AccountVerifier.verify(account, probe = probe)
                     if (updated != account) {
                         store.update(updated)
@@ -145,6 +148,19 @@ class AppState(private val context: Context) {
             } finally {
                 enriching = false
             }
+        }
+    }
+
+    /** 手动刷新：清掉「刚验过」的标记，重拉账单和一次最小对话。 */
+    fun refreshNow() {
+        scope.launch {
+            store.all().forEach { account ->
+                val updated = AccountVerifier.verify(account, probe = true)
+                if (updated != account) store.update(updated)
+                withContext(Dispatchers.Main) { refresh() }
+                delay(250)
+            }
+            withContext(Dispatchers.Main) { note = I18n.t("已刷新") }
         }
     }
 
