@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -33,9 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,8 @@ import com.wbbridge.app.net.TaskCenter
  * 只做**幂等**动作：签到（重复签到上游回「已签到」）、接取、领奖、领养 Buddy、
  * 领加油包。不做那些要伪造活跃行为的点亮（造画布、批量假对话之类）——
  * 那类操作风险最高，也不是这个 App 该替用户决定的事。
+ *
+ * 批量模式默认开：养号的人要的就是「所有号一起签到」，而不是挨个点。
  */
 @Composable
 fun TaskScreen(state: AppState) {
@@ -67,9 +68,31 @@ fun TaskScreen(state: AppState) {
                 account = active,
                 snapshot = snapshot,
                 running = running,
+                checkinRunning = state.checkinRunning,
+                batch = state.batchTasks,
+                accountCount = state.accounts.size,
+                progress = state.taskProgress,
                 onRun = { state.runTasks() },
+                onCheckin = { state.runCheckin() },
                 onRefresh = { state.loadTaskSnapshot() },
+                onBatchChange = { state.updateBatchTasks(it) },
             )
+        }
+
+        if (state.taskResults.isNotEmpty()) {
+            item(key = "results-title") {
+                Text(
+                    tr("本次结果"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                )
+            }
+            item(key = "results") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.taskResults.forEach { row -> ResultRow(row) }
+                }
+            }
         }
 
         if (state.taskLog.isNotEmpty()) {
@@ -110,7 +133,7 @@ fun TaskScreen(state: AppState) {
                         Text(tr("这个账号没有可做的任务"), style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            tr("国际版的成长任务要看账号本身有没有下发；点上面的刷新再试一次。"),
+                            tr("成长任务要看账号本身有没有下发；点上面的刷新再试一次。"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -148,8 +171,14 @@ private fun TaskHero(
     account: Account?,
     snapshot: TaskCenter.Snapshot?,
     running: Boolean,
+    checkinRunning: Boolean,
+    batch: Boolean,
+    accountCount: Int,
+    progress: AppState.TaskProgress?,
     onRun: () -> Unit,
+    onCheckin: () -> Unit,
     onRefresh: () -> Unit,
+    onBatchChange: (Boolean) -> Unit,
 ) {
     // 运行中让按钮的光带一直动：这是唯一能表示「在干活」的地方。
     val glow by animateFloatAsState(
@@ -167,7 +196,7 @@ private fun TaskHero(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("一键做任务"), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRefresh, enabled = !running) {
+                IconButton(onClick = onRefresh, enabled = !running && !checkinRunning) {
                     Icon(
                         Icons.Rounded.Refresh,
                         contentDescription = tr("刷新"),
@@ -239,10 +268,36 @@ private fun TaskHero(
                 )
             }
 
+            // 批量开关：默认开。养号场景里「所有号一起跑」才是常用动作。
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("批量执行全部账号"), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            tr(if (batch) "共 %d 个账号，逐个跑" else "只跑当前账号", accountCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = batch,
+                        onCheckedChange = onBatchChange,
+                        enabled = !running,
+                    )
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onRun,
-                enabled = !running,
+                enabled = !running && !checkinRunning,
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -256,13 +311,79 @@ private fun TaskHero(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text(tr("正在执行…"))
+                    Text(
+                        if (progress != null && progress.total > 1) {
+                            tr("正在执行 %d/%d · %s", progress.index, progress.total, progress.label)
+                        } else {
+                            tr("正在执行…")
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 } else {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(tr("一键执行"))
+                    Text(
+                        if (batch && accountCount > 1) tr("一键执行全部 %d 个账号", accountCount)
+                        else tr("一键执行"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
+
+            // 国内版单独给一个签到按钮：签到是每天唯一必做的动作，不该被整套流程绑住。
+            if (account.region == Region.CN) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCheckin,
+                    enabled = !running && !checkinRunning,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                ) {
+                    if (checkinRunning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("签到中…"))
+                    } else {
+                        Icon(
+                            Icons.Rounded.EventAvailable,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                snapshot == null -> tr("签到")
+                                snapshot.checkedIn -> tr("今日已签到")
+                                !snapshot.checkinActive -> tr("签到（未开放）")
+                                else -> tr("签到")
+                            },
+                        )
+                    }
+                }
+            }
+
+            // 批量进度：第几个 / 共几个，跑到哪一眼看清。
+            if (running && progress != null && progress.total > 1) {
+                Spacer(Modifier.height(12.dp))
+                val ratio by animateFloatAsState(
+                    targetValue = progress.index.toFloat() / progress.total.coerceAtLeast(1),
+                    animationSpec = tween(420, easing = LinearOutSlowInEasing),
+                    label = "batchRatio",
+                )
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+            }
+
             // 运行中的一条细光带：比转圈更安静，但一眼能看出没卡住。
             AnimatedVisibility(
                 visible = glow > 0.02f,
@@ -284,6 +405,69 @@ private fun TaskHero(
             }
         }
     }
+}
+
+/** 批量跑完每个账号一行：做了什么、拿到什么，一眼看完不用翻日志。 */
+@Composable
+private fun ResultRow(row: AppState.AccountResult) {
+    val result = row.result
+    val accent = when {
+        result.claimed > 0 -> MaterialTheme.colorScheme.primary
+        result.failed > 0 -> MaterialTheme.colorScheme.error
+        result.checkedIn -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(3.dp).height(30.dp).clip(CircleShape).background(accent),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    buildString {
+                        append(checkinText(result.checkin))
+                        if (result.reported > 0) append(" · ").append(tr("上报 %d 次", result.reported))
+                        if (result.accepted > 0) append(" · ").append(tr("接取 %d", result.accepted))
+                        if (result.total > 0) append(" · ").append(tr("完成 %d/%d", result.done, result.total))
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (result.claimed > 0) tr("+%d 奖励", result.claimed) else tr("0 奖励"),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun checkinText(state: TaskCenter.CheckinState): String = when (state) {
+    TaskCenter.CheckinState.SUCCESS -> I18n.t("签到成功")
+    TaskCenter.CheckinState.ALREADY -> I18n.t("已签到")
+    TaskCenter.CheckinState.INACTIVE -> I18n.t("签到未开放")
+    TaskCenter.CheckinState.FAILED -> I18n.t("签到失败")
+    TaskCenter.CheckinState.UNKNOWN -> I18n.t("签到未知")
 }
 
 @Composable

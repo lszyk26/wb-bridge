@@ -108,6 +108,13 @@ class AccountStore(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_START, value).apply()
     }
 
+    /** 「一键执行」是否对全部账号跑。默认开——多数人养号就是图这个。 */
+    fun batchTasks(): Boolean = prefs.getBoolean(KEY_BATCH_TASKS, true)
+
+    fun setBatchTasks(value: Boolean) {
+        prefs.edit().putBoolean(KEY_BATCH_TASKS, value).apply()
+    }
+
     /** 端点密钥一次生成、长期不变，写进客户端配置后不用再改。 */
     fun apiKey(): String {
         prefs.getString(KEY_API, null)?.takeIf { it.isNotBlank() }?.let { return it }
@@ -151,6 +158,7 @@ class AccountStore(context: Context) {
         private const val KEY_REGION = "active-region"
         private const val KEY_ACTIVE = "active-account"
         private const val KEY_AUTO_START = "auto-start"
+        private const val KEY_BATCH_TASKS = "batch-tasks"
         private const val KEY_ACCENT = "accent"
         private const val KEY_LANG = "lang"
     }

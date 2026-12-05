@@ -67,6 +67,31 @@ class AppState(private val context: Context) {
     var taskRunning by mutableStateOf(false)
         private set
 
+    /** 批量执行：当前跑到第几个 / 共几个 / 正在处理谁。 */
+    var taskProgress by mutableStateOf<TaskProgress?>(null)
+        private set
+
+    /** 批量执行：每个账号跑完的结论，按顺序累积。 */
+    var taskResults by mutableStateOf<List<AccountResult>>(emptyList())
+        private set
+
+    /** 只做签到时为 true（国内版单独的签到按钮用）。 */
+    var checkinRunning by mutableStateOf(false)
+        private set
+
+    /** 设置项：「一键执行」对全部账号跑。默认开。 */
+    var batchTasks by mutableStateOf(store.batchTasks())
+        private set
+
+    data class TaskProgress(val index: Int, val total: Int, val label: String)
+
+    data class AccountResult(
+        val id: String,
+        val label: String,
+        val region: Region,
+        val result: TaskCenter.RunResult,
+    )
+
     var note by mutableStateOf<String?>(null)
     var pendingDelete by mutableStateOf<Account?>(null)
 
@@ -187,35 +212,123 @@ class AppState(private val context: Context) {
         }
     }
 
-    /** 一键做任务：签到 → 上报 → Buddy → 接取 → 领奖 → 加油包。 */
+    /**
+     * 一键做任务：签到 → 上报 → Buddy → 接取 → 领奖 → 加油包。
+     *
+     * [batchTasks] 为真时对全部账号逐个跑（默认），否则只跑当前账号。
+     * 账号之间留间隔，别把一串请求拍在同一秒里。
+     */
     fun runTasks() {
         if (taskRunning) return
-        val account = store.active()
-        if (account == null) {
+        val targets = if (batchTasks) store.all() else listOfNotNull(store.active())
+        if (targets.isEmpty()) {
             note = I18n.t("还没有选中账号，先到「账号」页选一个")
             return
         }
         taskRunning = true
         taskLog = emptyList()
+        taskResults = emptyList()
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    TaskCenter.run(account) { line -> appendTaskLog(line) }
+                val collected = mutableListOf<AccountResult>()
+                targets.forEachIndexed { index, account ->
+                    withContext(Dispatchers.Main) {
+                        taskProgress = TaskProgress(index + 1, targets.size, account.label)
+                    }
+                    if (targets.size > 1) {
+                        appendTaskLog("── ${account.label} (${index + 1}/${targets.size}) ──")
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { TaskCenter.run(account) { line -> appendTaskLog(line) } }
+                            .getOrElse { error ->
+                                TaskCenter.RunResult(
+                                    ok = false,
+                                    failed = 1,
+                                    message = I18n.t("执行出错：%s", error.message ?: error.javaClass.simpleName),
+                                )
+                            }
+                    }
+                    collected += AccountResult(account.id, account.label, account.region, result)
+                    withContext(Dispatchers.Main) { taskResults = collected.toList() }
+                    // 顺手把余额刷一遍，界面上不用手动点。
+                    val verified = runCatching { AccountVerifier.verify(account, probe = false) }.getOrNull()
+                    if (verified != null && verified != account) store.update(verified)
+                    if (index < targets.lastIndex) delay(1200)
                 }
-                // 做完顺手把余额和任务状态都刷一遍，界面上不用手动点。
-                val fresh = runCatching { TaskCenter.snapshot(account) }.getOrNull()
-                val verified = AccountVerifier.verify(account, probe = false)
-                if (verified != account) store.update(verified)
+                // 收尾：当前账号的任务状态重新拉一遍，界面直接是最新。
+                val active = store.active()
+                val fresh = active?.let { runCatching { TaskCenter.snapshot(it) }.getOrNull() }
                 withContext(Dispatchers.Main) {
                     if (fresh != null) taskSnapshot = fresh
                     refresh()
-                    appendTaskLog(result.message)
-                    note = result.message
+                    val summary = summarize(collected)
+                    appendTaskLog(summary)
+                    note = summary
                 }
             } finally {
-                withContext(Dispatchers.Main) { taskRunning = false }
+                withContext(Dispatchers.Main) {
+                    taskRunning = false
+                    taskProgress = null
+                }
             }
         }
+    }
+
+    /** 批量跑完的一句话结论：只报真实产出，不粉饰。 */
+    private fun summarize(results: List<AccountResult>): String {
+        if (results.size == 1) return results.first().result.message
+        val claimed = results.sumOf { it.result.claimed }
+        val checked = results.count { it.result.checkedIn }
+        val failed = results.count { !it.result.ok }
+        return when {
+            claimed > 0 -> I18n.t(
+                "%d 个账号：领取 %d 个奖励，%d 个已签到%s",
+                results.size, claimed, checked,
+                if (failed > 0) I18n.t("，%d 个有失败步骤", failed) else "",
+            )
+            failed > 0 -> I18n.t("%d 个账号：没有领到奖励，%d 个有失败步骤", results.size, failed)
+            checked > 0 -> I18n.t("%d 个账号：%d 个已签到，没有可领的奖励", results.size, checked)
+            else -> I18n.t("%d 个账号：这次都没有可做的任务", results.size)
+        }
+    }
+
+    /** 只签到（国内版单独的签到按钮）。签完刷新任务状态。 */
+    fun runCheckin() {
+        if (checkinRunning || taskRunning) return
+        val account = store.active()
+        if (account == null) {
+            note = I18n.t("还没有选中账号，先到「账号」页选一个")
+            return
+        }
+        checkinRunning = true
+        scope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching { TaskCenter.checkin(account) }.getOrElse {
+                        TaskCenter.CheckinOutcome(TaskCenter.CheckinState.FAILED, it.message.orEmpty())
+                    }
+                }
+                val fresh = runCatching { TaskCenter.snapshot(account) }.getOrNull()
+                val message = when (outcome.state) {
+                    TaskCenter.CheckinState.SUCCESS -> I18n.t("签到成功")
+                    TaskCenter.CheckinState.ALREADY -> I18n.t("今日已签到")
+                    TaskCenter.CheckinState.INACTIVE -> I18n.t("签到未开放")
+                    else -> I18n.t("签到失败：%s", outcome.detail.ifBlank { I18n.t("未知错误") })
+                }
+                withContext(Dispatchers.Main) {
+                    if (fresh != null) taskSnapshot = fresh
+                    appendTaskLog(message)
+                    note = message
+                }
+            } finally {
+                withContext(Dispatchers.Main) { checkinRunning = false }
+            }
+        }
+    }
+
+    fun updateBatchTasks(value: Boolean) {
+        batchTasks = value
+        store.setBatchTasks(value)
     }
 
     /** 可能在 IO 线程被调用；Compose 的状态写入是线程安全的，界面会自己重组。 */

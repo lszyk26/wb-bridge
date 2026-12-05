@@ -119,8 +119,8 @@ fun OverviewScreen(state: AppState) {
                 onImport = { state.openImport() },
                 onLogin = { state.openLogin() },
                 onTasks = {
+                    // 只跳转不直接执行：批量默认开着，从概览页误触会把全部账号跑一遍。
                     state.tab = 2
-                    state.runTasks()
                 },
                 onRefresh = { state.refreshNow() },
                 taskRunning = state.taskRunning,
