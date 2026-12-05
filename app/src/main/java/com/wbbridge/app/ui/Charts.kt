@@ -225,7 +225,8 @@ internal fun weekBuckets(records: List<com.wbbridge.app.server.CallRecord>): Lis
     return (6 downTo 0).map { back ->
         val calendar = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -back) }
         val time = calendar.time
-        val rows = byDay[dayKey(time)] ?: emptyList()
+        // dayKey 要的是毫秒时间戳：Date 要取 .time，不能直接传。
+        val rows = byDay[dayKey(time.time)] ?: emptyList()
         DayBucket(
             label = if (back == 0) I18n.t("今") else format.format(time),
             calls = rows.size,
