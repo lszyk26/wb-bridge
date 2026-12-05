@@ -77,6 +77,7 @@ fun TaskScreen(state: AppState) {
                 onRun = { state.runTasks() },
                 onCheckin = { state.runCheckin() },
                 onRefresh = { state.loadTaskSnapshot() },
+                onOpenGrowth = { state.openBrowser("https://www.workbuddy.cn/profile/growth-center") },
                 onBatchChange = { state.updateBatchTasks(it) },
             )
         }
@@ -188,6 +189,7 @@ private fun TaskHero(
     onRun: () -> Unit,
     onCheckin: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenGrowth: () -> Unit,
     onBatchChange: (Boolean) -> Unit,
 ) {
     // 运行中让按钮的光带一直动：这是唯一能表示「在干活」的地方。
@@ -284,6 +286,17 @@ private fun TaskHero(
                 if (energy >= 0) {
                     StatPill(tr("能量"), energy.toString())
                 }
+            }
+
+            // 连登档位只有国内版有；7/14/28 天达标后必须去网页点「兑换」才到账。
+            if (account != null && account.region == Region.CN && snapshot != null && snapshot.streak > 0) {
+                Spacer(Modifier.height(10.dp))
+                MilestoneHint(
+                    streak = snapshot.streak,
+                    milestone = snapshot.nextMilestone,
+                    daysLeft = snapshot.daysToMilestone,
+                    onClick = onOpenGrowth,
+                )
             }
 
             // 批量开关：默认开。养号场景里「所有号一起跑」才是常用动作。
@@ -504,6 +517,61 @@ private fun CheckinBadge(snapshot: TaskCenter.Snapshot) {
             maxLines = 1,
             softWrap = false,
         )
+    }
+}
+
+/**
+ * 连登档位提示。
+ *
+ * 只做两件事：算出还差几天、达标能拿多少，点一下跳网页。
+ * 兑换动作在网页端，没有稳定的客户端接口——这里不伪造领取请求。
+ */
+@Composable
+private fun MilestoneHint(
+    streak: Int,
+    milestone: TaskCenter.Milestone?,
+    daysLeft: Int,
+    onClick: () -> Unit,
+) {
+    val reward = if (milestone == null) "" else listOf(
+        if (milestone.credit > 0) tr("%d 积分", milestone.credit) else "",
+        if (milestone.energy > 0) tr("%d 能量", milestone.energy) else "",
+        if (milestone.draw > 0) tr("%d 次抽奖", milestone.draw) else "",
+    ).filter { it.isNotBlank() }.joinToString(" + ")
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.EventAvailable,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (milestone == null) tr("连登 %d 天，档位已满", streak)
+                else tr("再签 %d 天到 %d 天档，可兑 %s", daysLeft, milestone.days, reward),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                tr("去领取"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

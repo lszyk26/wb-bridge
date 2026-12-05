@@ -26,7 +26,50 @@ import java.net.URL
  *  · 国际版一次性加油包 `POST {billing}/billing/ide/trial`
  *
  * 所有写动作之间留间隔，别把一串请求拍在同一毫秒里——那是最像脚本的形态。
+ *
+ * ------------------------------------------------------------------
+ * 两版任务体系对照（维护前先看这段，别把两版混着用）
+ * ------------------------------------------------------------------
+ *
+ * **国内版**是一套重度游戏化运营生态，任务总量约 45 项，分四族：
+ *
+ *  · 成长计划 15 项 = 新手 1 + 进阶 5 + 限时 9
+ *      新手：领养 Buddy（新建任务并发对话），300 分 + 8 能量
+ *      进阶：聊 5 次 / 装 1 个技能 / 召唤 5 位不同专家 / 用 5 个不同模板 / 配 1 个自动化，各 100 分
+ *      限时：设计创意、公益专家、灵感、桌面端对话、资料库、轻量云、GLM-5.2、专家团 x3、夜猫子
+ *  · 云端任务 23 项（云电脑模式创建，跨设备同步）
+ *  · 小程序链式 6 项（Task_1..Task_6，逐日解锁，必须按顺序）
+ *  · PC 灵感 1 项
+ *
+ *  互动玩法：每日签到（Buddy 加油站，100/天）、连登 7/14/28 档位、补签卡、
+ *  连登抽奖、Buddy 盲盒（10 能量/次，只出形象不产积分）、Buddy 旅行（每日一轮，5~10 分）。
+ *
+ * **国际版**刻意做成极简，只有一条常规激励：
+ *
+ *  · 每日活跃：当天必须在**客户端**发起过至少一次有效对话/任务，次日发 30（Free）/50（Pro）分。
+ *    **网页端发起的对话不计入**，只登录不对话也不算。所以活跃探测必须走 chat API，不能走网页域。
+ *  · 等级任务只读（growth:false），没有结算协议，别去执行它。
+ *  · 签到活动只在官方限时开放时才有入口，不是常驻。
+ *
+ * ------------------------------------------------------------------
+ * App 能做什么、不能做什么（这条边界不要越）
+ * ------------------------------------------------------------------
+ *
+ * 能做：接取（「去完成」，上游从接取后才开始计数）、领奖、签到、开盲盒、派旅行、
+ *      上报活跃、用真实对话点亮「聊一次」类任务。
+ *
+ * 不能做：需要真实操作的（召唤具体专家、装技能、传文件、用模板、读指定文档、分享链接）、
+ *        需要网页手动兑换的（连登档位、抽奖）、需要真实支付的（Pro 试用）。
+ *        这些只接取 + 提示，不伪造——伪造的进度上游不认，白刷还可能触发风控。
  */
+// 连登活跃地图的三档奖励。放文件级而不是 object 里：嵌套的 data class 访问外层
+// object 的私有成员在 Kotlin 里不保险，编译容易炸。
+private val TASK_MILESTONES = listOf(
+    TaskCenter.Milestone(days = 7, credit = 0, energy = 2, repair = 1, draw = 1),
+    TaskCenter.Milestone(days = 14, credit = 50, energy = 3, repair = 1, draw = 1),
+    TaskCenter.Milestone(days = 28, credit = 150, energy = 5, repair = 1, draw = 1),
+)
+
 object TaskCenter {
 
     data class Task(
@@ -64,6 +107,29 @@ object TaskCenter {
         val tasks: List<Task> = emptyList(),
         val message: String = "",
         val growth: Growth = Growth(),
+    ) {
+        /** 下一个连登档位；已经满 28 天就是 null。 */
+        val nextMilestone: Milestone?
+            get() = TASK_MILESTONES.firstOrNull { it.days > streak }
+
+        /** 还差几天到下一档。 */
+        val daysToMilestone: Int
+            get() = nextMilestone?.let { (it.days - streak).coerceAtLeast(0) } ?: 0
+    }
+
+    /**
+     * 连登档位（国内版成长中心的「活跃地图」）。
+     *
+     * 7 / 14 / 28 天各一档，达标后**要在网页端点「兑换」才算领到**，不会自动到账——
+     * 这套兑换动作没有稳定的客户端接口，所以 App 只负责算「还差几天、达标能拿多少」，
+     * 到点了提示你去网页领，不伪造一个领取请求。
+     */
+    data class Milestone(
+        val days: Int,
+        val credit: Int,
+        val energy: Int,
+        val repair: Int,
+        val draw: Int,
     )
 
     /**
@@ -486,16 +552,27 @@ object TaskCenter {
         val base = billingBase(account.region)
 
         // 1) 签到
-        log(I18n.t("签到…"))
-        val outcome = checkin(account)
-        when (outcome.state) {
-            CheckinState.SUCCESS -> log(I18n.t("签到成功"))
-            CheckinState.ALREADY -> log(I18n.t("今日已签到"))
-            CheckinState.INACTIVE -> log(I18n.t("签到未开放"))
-            else -> {
-                failed++
-                log(I18n.t("签到失败：%s", outcome.detail))
+        //
+        // 国内版：Buddy 加油站手动签到，每天 100 分，连签 7 天另有奖励。
+        // 国际版：手动签到通道已经下线，改成「当天在客户端发起过至少一次对话，次日发 30/50 分」，
+        //        所以这里直接跳过——硬打 daily-checkin 只会拿到 10001，白记一条失败日志。
+        //        活跃在第 6 步用真实对话点亮，注意必须走 chat API：网页端发起的对话不计入。
+        val outcome = if (account.region == Region.GLOBAL) {
+            log(I18n.t("国际版无签到，按每日活跃结算"))
+            CheckinOutcome(CheckinState.INACTIVE)
+        } else {
+            log(I18n.t("签到…"))
+            val result = checkin(account)
+            when (result.state) {
+                CheckinState.SUCCESS -> log(I18n.t("签到成功"))
+                CheckinState.ALREADY -> log(I18n.t("今日已签到"))
+                CheckinState.INACTIVE -> log(I18n.t("签到未开放"))
+                else -> {
+                    failed++
+                    log(I18n.t("签到失败：%s", result.detail))
+                }
             }
+            result
         }
         sleep(700)
 
