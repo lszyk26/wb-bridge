@@ -11,6 +11,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -46,6 +50,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -211,8 +216,9 @@ fun AppRoot(state: AppState) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BottomTab(0, Icons.Rounded.Person, tr("账号"), state.tab) { state.tab = it }
-                        BottomTab(1, Icons.Rounded.Dns, tr("接口"), state.tab) { state.tab = it }
-                        BottomTab(2, Icons.Rounded.History, tr("记录"), state.tab) { state.tab = it }
+                        BottomTab(1, Icons.Rounded.Bolt, tr("任务"), state.tab) { state.tab = it }
+                        BottomTab(2, Icons.Rounded.Dns, tr("接口"), state.tab) { state.tab = it }
+                        BottomTab(3, Icons.Rounded.History, tr("记录"), state.tab) { state.tab = it }
                     }
                 }
             }
@@ -297,7 +303,12 @@ private fun Tabs(state: AppState) {
     ) { tab ->
         when (tab) {
             0 -> AccountsTab(state)
-            1 -> EndpointScreen(state)
+            1 -> {
+                // 第一次进任务页自动拉一次状态，不用用户先点刷新。
+                LaunchedEffect(Unit) { state.loadTaskSnapshot() }
+                TaskScreen(state)
+            }
+            2 -> EndpointScreen(state)
             else -> RecordsTab(state)
         }
     }
@@ -320,21 +331,28 @@ private fun RowScope.BottomTab(
     val selected = selectedTab == index
     val progress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 400, easing = LinearOutSlowInEasing),
+        // 220ms：再慢就从「点击反馈」变成「等动画」了。
+        animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing),
         label = "tabPill",
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(durationMillis = 280, easing = LinearOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
         label = "tabColor",
     )
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = 800f),
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 1200f),
         label = "tabPress",
+    )
+    // 点下去的那一下先抖一个「高光」，再淡出：比单纯放大更有触感。
+    val pop by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+        label = "tabPop",
     )
     val pill = MaterialTheme.colorScheme.primaryContainer
 
@@ -363,9 +381,10 @@ private fun RowScope.BottomTab(
             ) {
                 Canvas(Modifier.matchParentSize()) {
                     if (progress <= 0.001f) return@Canvas
+                    // 药丸从中间往两边长：宽度按 progress 插值，圆角始终是半高。
                     val full = size.width * progress
                     drawRoundRect(
-                        color = pill,
+                        color = pill.copy(alpha = 0.55f + 0.45f * progress),
                         topLeft = Offset((size.width - full) / 2f, 0f),
                         size = Size(full, size.height),
                         cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
@@ -375,7 +394,13 @@ private fun RowScope.BottomTab(
                     icon,
                     contentDescription = label,
                     tint = contentColor,
-                    modifier = Modifier.size(23.dp),
+                    modifier = Modifier
+                        .size(23.dp)
+                        .graphicsLayer {
+                            val s = 1f + 0.12f * pop
+                            scaleX = s
+                            scaleY = s
+                        },
                 )
             }
             Spacer(Modifier.height(3.dp))
@@ -490,8 +515,8 @@ private fun AccountsTab(state: AppState) {
                         // 拖动中的卡片不能参与位置动画，否则 translationY 和它打架、看着发抖。
                         .then(
                             if (dragging) Modifier else Modifier.animateItem(
-                                fadeInSpec = tween(260, easing = LinearOutSlowInEasing),
-                                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                fadeInSpec = tween(320, easing = LinearOutSlowInEasing),
+                                placementSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
                                 fadeOutSpec = tween(200, easing = FastOutLinearInEasing),
                             ),
                         )
@@ -572,6 +597,18 @@ private fun ConnectionBar(state: AppState) {
         label = "connectionDot",
     )
 
+    // 运行中那颗点带一圈缓慢扩散的光环：不用文字也能看出「在线」。
+    val breathe = rememberInfiniteTransition(label = "breathe")
+    val ring by breathe.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ring",
+    )
+
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
@@ -582,8 +619,16 @@ private fun ConnectionBar(state: AppState) {
             Modifier.padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(12.dp))
+            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                if (running) {
+                    Box(
+                        Modifier.size(8.dp + 6.dp * ring).clip(CircleShape)
+                            .background(dot.copy(alpha = (1f - ring) * 0.45f)),
+                    )
+                }
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            }
+            Spacer(Modifier.width(8.dp))
             Text(
                 SERVER_BASE_URL.removePrefix("http://"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
@@ -804,6 +849,12 @@ private fun CreditLine(account: Account) {
     val total = account.creditTotal
     val remain = account.creditRemain
     val ratio = if (total > 0.0) (remain / total).toFloat().coerceIn(0f, 1f) else 0f
+    // 进度条从 0 长到实际值：刷新余额时能看出「变了」。
+    val shown by animateFloatAsState(
+        targetValue = ratio,
+        animationSpec = tween(620, easing = LinearOutSlowInEasing),
+        label = "creditFill",
+    )
     val low = total > 0.0 && ratio <= 0.15f
     val color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
@@ -837,7 +888,7 @@ private fun CreditLine(account: Account) {
         if (total > 0.0) {
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
-                progress = { ratio },
+                progress = { shown },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                 color = color,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -999,6 +1050,11 @@ private fun RecordsSummary(records: List<CallRecord>, active: Account?, onClear:
                 val total = active.creditTotal
                 val remain = active.creditRemain
                 val ratio = if (total > 0.0) (remain / total).toFloat().coerceIn(0f, 1f) else 0f
+                val shown by animateFloatAsState(
+                    targetValue = ratio,
+                    animationSpec = tween(620, easing = LinearOutSlowInEasing),
+                    label = "summaryFill",
+                )
                 val low = total > 0.0 && ratio <= 0.15f
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1032,7 +1088,7 @@ private fun RecordsSummary(records: List<CallRecord>, active: Account?, onClear:
                 }
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
-                    progress = { ratio },
+                    progress = { shown },
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(4.dp).clip(CircleShape),
                     color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,

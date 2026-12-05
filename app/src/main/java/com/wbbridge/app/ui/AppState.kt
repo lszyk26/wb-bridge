@@ -15,6 +15,7 @@ import com.wbbridge.app.account.Region
 import com.wbbridge.app.net.AccountKeeper
 import com.wbbridge.app.net.AccountVerifier
 import com.wbbridge.app.net.LoginClient
+import com.wbbridge.app.net.TaskCenter
 import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.ServerService
 import com.wbbridge.app.server.ServerStatus
@@ -57,6 +58,14 @@ class AppState(private val context: Context) {
     var loginPhase by mutableStateOf(LoginPhase.IDLE)
     var loginError by mutableStateOf<String?>(null)
     var loginUrl by mutableStateOf<String?>(null)
+
+    /** 任务页：最近一次拉到的状态、执行日志、是否正在跑。 */
+    var taskSnapshot by mutableStateOf<TaskCenter.Snapshot?>(null)
+        private set
+    var taskLog by mutableStateOf<List<String>>(emptyList())
+        private set
+    var taskRunning by mutableStateOf(false)
+        private set
 
     var note by mutableStateOf<String?>(null)
     var pendingDelete by mutableStateOf<Account?>(null)
@@ -162,6 +171,56 @@ class AppState(private val context: Context) {
             }
             withContext(Dispatchers.Main) { note = I18n.t("已刷新") }
         }
+    }
+
+    /** 拉一次任务状态（签到状态 + 任务列表），失败把原因写进日志。 */
+    fun loadTaskSnapshot() {
+        val account = store.active() ?: return
+        scope.launch {
+            val snapshot = runCatching { TaskCenter.snapshot(account) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (snapshot != null) {
+                    taskSnapshot = snapshot
+                    if (snapshot.message.isNotBlank()) appendTaskLog(snapshot.message)
+                }
+            }
+        }
+    }
+
+    /** 一键做任务：签到 → 上报 → Buddy → 接取 → 领奖 → 加油包。 */
+    fun runTasks() {
+        if (taskRunning) return
+        val account = store.active()
+        if (account == null) {
+            note = I18n.t("还没有选中账号，先到「账号」页选一个")
+            return
+        }
+        taskRunning = true
+        taskLog = emptyList()
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    TaskCenter.run(account) { line -> appendTaskLog(line) }
+                }
+                // 做完顺手把余额和任务状态都刷一遍，界面上不用手动点。
+                val fresh = runCatching { TaskCenter.snapshot(account) }.getOrNull()
+                val verified = AccountVerifier.verify(account, probe = false)
+                if (verified != account) store.update(verified)
+                withContext(Dispatchers.Main) {
+                    if (fresh != null) taskSnapshot = fresh
+                    refresh()
+                    appendTaskLog(result.message)
+                    note = result.message
+                }
+            } finally {
+                withContext(Dispatchers.Main) { taskRunning = false }
+            }
+        }
+    }
+
+    /** 可能在 IO 线程被调用；Compose 的状态写入是线程安全的，界面会自己重组。 */
+    private fun appendTaskLog(line: String) {
+        taskLog = (taskLog + line).takeLast(60)
     }
 
     fun openImport() {
