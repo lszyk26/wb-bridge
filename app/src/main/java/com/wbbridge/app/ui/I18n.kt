@@ -26,6 +26,40 @@ object I18n {
     var lang: Lang = Lang.ZH
 
     private val TABLE = listOf(
+        // 概览页
+        Triple("概览", "Overview", "概要"),
+        Triple("可用账号", "Usable accounts", "利用可能アカウント"),
+        Triple("今日调用", "Calls today", "本日の呼び出し"),
+        Triple("今日 tokens", "Tokens today", "本日のトークン"),
+        Triple("账号健康", "Account health", "アカウント状態"),
+        Triple("近 7 天", "Last 7 days", "過去 7 日間"),
+        Triple("最高一天 %d 次", "Peak %d calls/day", "最大 %d 回/日"),
+        Triple("这 7 天还没有调用", "No calls in the last 7 days", "過去 7 日間の呼び出しはありません"),
+        Triple("%s tokens", "%s tokens", "%s トークン"),
+        Triple("一键任务", "Run tasks", "タスク実行"),
+        Triple("刷新全部", "Refresh all", "すべて更新"),
+        Triple("成功率 %d%%", "Success %d%%", "成功率 %d%%"),
+        Triple("成功率 —", "Success —", "成功率 —"),
+        Triple("模型用量", "Usage by model", "モデル別使用量"),
+        Triple("其他", "Other", "その他"),
+        Triple("今", "Today", "今日"),
+
+        // 接口页
+        Triple("请求示例", "Request example", "リクエスト例"),
+        Triple("复制示例", "Copy example", "例をコピー"),
+        Triple("示例", "example", "例"),
+        Triple("客户端要填的两项", "Two values for your client", "クライアントに設定する 2 項目"),
+        Triple("配置步骤", "Setup steps", "設定手順"),
+        Triple("添加提供商，类型选 OpenAI", "Add a provider, choose OpenAI", "プロバイダーを追加し、OpenAI を選択"),
+        Triple("Base URL 填上面的端点", "Paste the endpoint above as Base URL", "Base URL に上記のエンドポイントを入力"),
+        Triple("API Key 填上面的密钥", "Paste the key above as API Key", "API Key に上記のキーを入力"),
+        Triple("刷新模型列表，挑一个模型", "Refresh the model list and pick one", "モデル一覧を更新して 1 つ選択"),
+        Triple("发一条测试消息，看「记录」页有没有新条目", "Send a test message, then check Records", "テストメッセージを送り、履歴ページに記録があるか確認"),
+        Triple("监听", "Bind", "待受"),
+        Triple("请求", "Requests", "リクエスト"),
+        Triple("Base URL 必须带 /v1。部分客户端会自动补全，以实际请求路径为准。", "Base URL must include /v1. Some clients append it automatically — check the actual request path.", "Base URL には /v1 が必要です。自動補完するクライアントもあるため、実際のリクエストパスを確認してください。"),
+        Triple("Cherry Studio、ChatBox、NextChat 等客户端的配置方式一致。", "Works the same in Cherry Studio, ChatBox, NextChat and similar clients.", "Cherry Studio、ChatBox、NextChat などで同じ手順です。"),
+
         // 底部导航 / 通用
         Triple("账号", "Accounts", "アカウント"),
         Triple("接口", "Endpoint", "エンドポイント"),

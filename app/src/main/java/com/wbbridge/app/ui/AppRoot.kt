@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FileDownload
@@ -215,17 +216,18 @@ fun AppRoot(state: AppState) {
                             .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BottomTab(0, Icons.Rounded.Person, tr("账号"), state.tab) { state.tab = it }
-                        BottomTab(1, Icons.Rounded.Bolt, tr("任务"), state.tab) { state.tab = it }
-                        BottomTab(2, Icons.Rounded.Dns, tr("接口"), state.tab) { state.tab = it }
-                        BottomTab(3, Icons.Rounded.History, tr("记录"), state.tab) { state.tab = it }
+                        BottomTab(0, Icons.Rounded.Dashboard, tr("概览"), state.tab) { state.tab = it }
+                        BottomTab(1, Icons.Rounded.Person, tr("账号"), state.tab) { state.tab = it }
+                        BottomTab(2, Icons.Rounded.Bolt, tr("任务"), state.tab) { state.tab = it }
+                        BottomTab(3, Icons.Rounded.Dns, tr("接口"), state.tab) { state.tab = it }
+                        BottomTab(4, Icons.Rounded.History, tr("记录"), state.tab) { state.tab = it }
                     }
                 }
             }
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = state.tab == 0 && !state.showSettings,
+                visible = state.tab == 1 && !state.showSettings,
                 enter = scaleIn(tween(280, easing = LinearOutSlowInEasing), initialScale = 0.7f) + fadeIn(tween(220)),
                 exit = scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.8f) + fadeOut(tween(140)),
             ) {
@@ -302,13 +304,14 @@ private fun Tabs(state: AppState) {
         label = "tab",
     ) { tab ->
         when (tab) {
-            0 -> AccountsTab(state)
-            1 -> {
+            0 -> OverviewScreen(state)
+            1 -> AccountsTab(state)
+            2 -> {
                 // 第一次进任务页自动拉一次状态，不用用户先点刷新。
                 LaunchedEffect(Unit) { state.loadTaskSnapshot() }
                 TaskScreen(state)
             }
-            2 -> EndpointScreen(state)
+            3 -> EndpointScreen(state)
             else -> RecordsTab(state)
         }
     }
@@ -700,6 +703,8 @@ private fun AccountCard(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    // 状态色条、状态文字、头像三处共用同一份判断。
+    val status = statusOf(account)
     // 拖动时整张卡片抬起来一点，阴影加深，手指下那张和别的不一样。
     val elevation by animateDpAsState(
         targetValue = if (dragging) 8.dp else 1.dp,
@@ -743,18 +748,27 @@ private fun AccountCard(
         border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null,
     ) {
         Row(
-            Modifier.padding(start = 14.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
+            Modifier.padding(start = 10.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 左侧状态色条：扫一眼就能分出好坏，不用逐张读文字。
+            Box(
+                Modifier.width(3.dp).height(46.dp).clip(CircleShape).background(status.second),
+            )
+            Spacer(Modifier.width(10.dp))
             Box(
                 Modifier.size(40.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     account.label.take(1).uppercase(),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -801,7 +815,6 @@ private fun AccountCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(3.dp))
-                val status = statusOf(account)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(status.second))
                     Spacer(Modifier.width(5.dp))
@@ -889,7 +902,7 @@ private fun CreditLine(account: Account) {
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
                 progress = { shown },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                 color = color,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
@@ -1043,6 +1056,8 @@ private fun RecordsSummary(records: List<CallRecord>, active: Account?, onClear:
                 )
             }
             Spacer(Modifier.height(14.dp))
+            RecordsCharts(records)
+            Spacer(Modifier.height(14.dp))
             HorizontalDivider(Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(10.dp))
             // 余额是账号当前的，不是历史累计：单独一行，带进度条和重置时间。
@@ -1109,6 +1124,114 @@ private fun RecordsSummary(records: List<CallRecord>, active: Account?, onClear:
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 8.dp),
             )
+        }
+    }
+}
+
+/**
+ * 记录页的图表区：近 7 天调用量 + 模型用量分布 + 成功率。
+ *
+ * 原来这里只有三个累计数字——「一共调了 329 次」说明不了任何问题，
+ * 看不到哪天突然翻倍、也看不到钱花在哪个模型上。柱子按天排，末根是今天。
+ */
+@Composable
+private fun RecordsCharts(records: List<CallRecord>) {
+    val week = remember(records) { weekBuckets(records) }
+    val rate = remember(records) { successRate(records) }
+    val byModel = remember(records) {
+        records.groupBy { it.model.ifBlank { "—" } }
+            .mapValues { entry -> entry.value.sumOf { it.totalTokens } }
+            .entries.sortedByDescending { it.value }
+    }
+    val total = byModel.sumOf { it.value }
+    // tr 是 @Composable，remember 的 lambda 里不能调，先在外面取出来。
+    val otherLabel = tr("其他")
+    val palette = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.outline,
+    )
+    // palette 也要进 key：切换强调色时 list 内容变了，不带上就会一直用旧颜色。
+    val slices = remember(byModel, total, palette) {
+        if (total <= 0L) emptyList() else buildList {
+            byModel.take(3).forEachIndexed { index, entry ->
+                add(DonutSlice(entry.value.toFloat(), palette[index]))
+            }
+            val rest = byModel.drop(3).sumOf { it.value }
+            if (rest > 0L) add(DonutSlice(rest.toFloat(), palette[3]))
+        }
+    }
+    val legend = remember(byModel, total, otherLabel) {
+        if (total <= 0L) emptyList() else buildList {
+            byModel.take(3).forEach { add(it.key to it.value) }
+            val rest = byModel.drop(3).sumOf { it.value }
+            if (rest > 0L) add(otherLabel to rest)
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("近 7 天"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                rate?.let { tr("成功率 %d%%", (it * 100).toInt()) } ?: tr("成功率 —"),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (rate != null && rate < 0.9f) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        MiniBarChart(
+            values = week.map { it.calls.toFloat() },
+            labels = week.map { it.label },
+            height = 52.dp,
+        )
+
+        if (slices.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text(
+                tr("模型用量"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            StackedBar(slices = slices)
+            Spacer(Modifier.height(10.dp))
+            legend.forEachIndexed { index, (name, tokens) ->
+                Row(
+                    Modifier.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(palette[index]))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        formatTokensCompact(tokens),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${(tokens * 100.0 / total).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(34.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
         }
     }
 }
