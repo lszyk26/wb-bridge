@@ -203,7 +203,14 @@ object TaskCenter {
     private fun headers(account: Account, platform: String? = null): Map<String, String> {
         val region = account.region
         val identity = Wire.identity(region)
-        val origin = Wire.origin(region)
+        // web 域的请求要带 web 的 Origin/Referer。
+        // 领奖接口会看来源：拿 codebuddy.cn 的 Origin 去打 workbuddy.cn，
+        // 头里又写着 x-client-platform: web，自相矛盾，容易被判成跨域脚本。
+        val origin = if (platform == "web" && region != Region.GLOBAL) {
+            "https://www.workbuddy.cn"
+        } else {
+            Wire.origin(region)
+        }
         val map = mutableMapOf(
             "Authorization" to "Bearer ${account.accessToken}",
             "Accept" to "application/json, text/plain, */*",
@@ -273,11 +280,31 @@ object TaskCenter {
         val status = checkinStatus(account)
 
         // 连登天数：只读，失败不影响别的。
+        //
+        // 路径有代际差异：网页成长中心用 `/v2/activity/growth/buddy/streak`，
+        // 老客户端用 `/activity/growth/streak`。只打一条的话，另一边永远是 0，
+        // 连登提示就会一直说「还差 7 天」。
         var streak = 0
         runCatching {
-            val resp = call("GET", chatBase(account.region) + "/activity/growth/streak", account)
-            if (resp.status in 200..299) {
-                streak = resp.body?.data()?.optJSONObject("streak")?.optInt("days", 0) ?: 0
+            val chat = chatBase(account.region)
+            val paths = listOf(
+                "/v2/activity/growth/buddy/streak",
+                "/activity/growth/buddy/streak",
+                "/activity/growth/streak",
+            )
+            for (path in paths) {
+                val resp = call("GET", chat + path, account)
+                if (resp.status !in 200..299) continue
+                val data = resp.body?.data() ?: continue
+                // days 可能挂在 streak 对象里，也可能直接平铺。
+                val days = data.optJSONObject("streak")?.optInt("days", 0)
+                    ?: data.optInt("days", 0)
+                    ?: data.optInt("streak", 0)
+                    ?: 0
+                if (days > 0) {
+                    streak = days
+                    break
+                }
             }
         }
 
@@ -359,9 +386,15 @@ object TaskCenter {
      */
     fun growth(account: Account): Growth {
         val chat = chatBase(account.region)
-        val resp = call("GET", "$chat/activity/growth/energy", account)
-        if (resp.status !in 200..299) return Growth()
-        val data = resp.body?.data() ?: return Growth()
+        // 同样有代际差异：新路径在 buddy 下面，老路径直接挂 growth 上。
+        val data = sequenceOf(
+            "/v2/activity/growth/buddy/energy",
+            "/activity/growth/buddy/energy",
+            "/activity/growth/energy",
+        ).map { path -> call("GET", chat + path, account) }
+            .firstOrNull { it.status in 200..299 && it.body != null }
+            ?.body?.data()
+            ?: return Growth()
 
         val energy = listOf("energy", "energy_value", "energyValue", "balance", "value")
             .firstNotNullOfOrNull { key -> if (data.has(key)) data.optInt(key, -1) else null }
@@ -447,36 +480,91 @@ object TaskCenter {
     /**
      * 任务列表。
      *
-     * 国内版和国际版的任务族在不同域上各有一份，全部拉回来按 code 合并，同 code 取状态更靠后的那份。
-     * 网页域也兜一份：客户端任务页为空时，网页端往往还有连登、盲盒这类入口。
+     * 任务族不是只有一份，得把下面这些全拉回来按 code 合并（同 code 取状态更靠后的那份）：
+     *
+     *  · `{chat}/v2/activity/growth/tasks`        客户端主清单
+     *  · `{billing}/v2/activity/growth/tasks`     计费域同一接口的另一份（国内 www.codebuddy.cn）
+     *  · 同上 + `X-Client-Platform: miniprogram`  小程序侧清单，比客户端多几项
+     *  · `{chat}/activity/growth/tasks`           老路径兜底
+     *  · `{web}/activity/growth/tasks`            网页域，连登/盲盒这类入口只在这里出现
+     *  · `{web}/portal/activity/tasks?activity_code=` 活动任务（campaign_*），
+     *     **不会**出现在成长中心清单里，只能按活动码单独拉
+     *
+     * 少拉任何一路，用户看到的都会是「怎么比手机上的任务少几条」。
      */
     private fun listTasks(account: Account): List<Task> {
         val merged = LinkedHashMap<String, Task>()
         val chat = chatBase(account.region)
+        val billing = billingBase(account.region)
         val web = if (account.region == Region.GLOBAL) Wire.GLOBAL_BASE else "https://www.workbuddy.cn"
-        val sources = mutableListOf(
-            chat + "/v2/activity/growth/tasks" to null,
-            chat + "/activity/growth/tasks" to null,
-            web + "/activity/growth/tasks" to "web",
-        )
-        for ((url, platform) in sources) {
-            val resp = call("GET", url, account, platform = platform)
-            if (resp.status !in 200..299) continue
-            val data = resp.body?.data() ?: continue
-            // 任务数组可能挂在 tasks / list / items 上，字段名上游改过几次。
-            val rows = data.optJSONArray("tasks")
-                ?: data.optJSONArray("list")
-                ?: data.optJSONArray("items")
-                ?: continue
+
+        fun absorb(rows: JSONArray?) {
+            if (rows == null) return
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
                 val task = parseTask(row)
+                // 没 code 的条目领不了奖，混进列表只会让人点空。
                 if (task.code.isBlank()) continue
                 val old = merged[task.code]
                 if (old == null || rank(task) > rank(old)) merged[task.code] = task
             }
         }
+
+        val sources = mutableListOf<Pair<String, String?>>()
+        sources.add(chat + "/v2/activity/growth/tasks" to null)
+        if (account.region != Region.GLOBAL) sources.add(billing + "/v2/activity/growth/tasks" to null)
+        // 同一个 URL，换平台头就是另一份清单；不加这一路会少掉小程序独有的任务。
+        sources.add(chat + "/v2/activity/growth/tasks" to "miniprogram")
+        sources.add(chat + "/activity/growth/tasks" to null)
+        sources.add(web + "/activity/growth/tasks" to "web")
+
+        for ((url, platform) in sources) {
+            val resp = call("GET", url, account, platform = platform)
+            if (resp.status !in 200..299) continue
+            val data = resp.body?.data() ?: continue
+            // 任务数组可能挂在 tasks / list / items 上，字段名上游改过几次。
+            absorb(data.optJSONArray("tasks") ?: data.optJSONArray("list") ?: data.optJSONArray("items"))
+        }
+
+        // 活动任务单独走一路：campaign_* 不在成长中心清单里，不拉就永远看不见。
+        if (account.region != Region.GLOBAL) {
+            runCatching {
+                for (campaign in campaignCodes(account, web)) {
+                    val url = web + "/portal/activity/tasks?activity_code=" +
+                        java.net.URLEncoder.encode(campaign, "UTF-8")
+                    val resp = call("GET", url, account, platform = "web")
+                    if (resp.status !in 200..299) continue
+                    val data = resp.body?.data() ?: continue
+                    absorb(data.optJSONArray("tasks") ?: data.optJSONArray("list") ?: data.optJSONArray("items"))
+                }
+            }
+        }
+
         return merged.values.sortedWith(compareBy({ it.claimed }, { it.done }, { it.code }))
+    }
+
+    /**
+     * 先问一次门户有哪些活动，再按活动码拉任务。
+     *
+     * 门户不返回活动码就放弃——宁可少拉，也不拿猜的活动码去打接口：猜错就是 400，
+     * 一串 400 比少几条活动任务更像异常流量。
+     */
+    private fun campaignCodes(account: Account, web: String): List<String> {
+        val resp = call("GET", "$web/portal/activity/tasks", account, platform = "web")
+        if (resp.status !in 200..299) return emptyList()
+        val data = resp.body?.data() ?: return emptyList()
+        val rows = data.optJSONArray("activities")
+            ?: data.optJSONArray("list")
+            ?: data.optJSONArray("campaigns")
+            ?: return emptyList()
+        val codes = mutableListOf<String>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val code = row.optString("activity_code").ifBlank { row.optString("code") }
+            if (code.isNotBlank() && !codes.contains(code)) codes.add(code)
+            if (codes.size >= 3) break
+        }
+        return codes
     }
 
     private fun rank(task: Task): Int = when {
@@ -530,6 +618,55 @@ object TaskCenter {
             locked = locked,
             credit = credit,
             completed = completed,
+        )
+    }
+
+    // ---------------------------------------------------------------- //
+    // 目录核对
+    // ---------------------------------------------------------------- //
+
+    data class CatalogRow(val entry: TaskCatalog.Entry, val task: Task?) {
+        val delivered: Boolean get() = task != null
+        val done: Boolean get() = task?.done == true
+    }
+
+    /**
+     * 目录核对结果。
+     *
+     * `missed` 不是错误：云端任务池按账号裁剪，没下发就是这轮没有。
+     * 它的价值是让用户知道「不是只有这 8 条」，而不是让 App 去补做。
+     */
+    data class CatalogView(
+        val rows: List<CatalogRow> = emptyList(),
+        val delivered: Int = 0,
+        val known: Int = 0,
+        val cloudKnown: Int = 0,
+        val chainNext: String = "",
+        val nightNow: Boolean = false,
+        val missed: List<CatalogRow> = emptyList(),
+    )
+
+    /**
+     * 把上游下发的任务和静态目录对齐。
+     *
+     * 纯函数，不发请求——UI 每次重组都能直接算，不用等网络。
+     */
+    fun catalog(tasks: List<Task>): CatalogView {
+        val rows = TaskCatalog.entries.map { entry ->
+            CatalogRow(entry, tasks.firstOrNull { TaskCatalog.matches(entry, it.code, it.title) })
+        }
+        // 链式有顺序依赖：下一环 = 第一个还没完成的。没下发也算没完成。
+        val next = TaskCatalog.CHAIN.firstOrNull { entry ->
+            rows.firstOrNull { it.entry.code == entry.code }?.done != true
+        }
+        return CatalogView(
+            rows = rows,
+            delivered = rows.count { it.delivered },
+            known = rows.size,
+            cloudKnown = TaskCatalog.CLOUD.size,
+            chainNext = next?.code.orEmpty(),
+            nightNow = TaskCatalog.nightNow(),
+            missed = rows.filter { !it.delivered },
         )
     }
 
@@ -603,8 +740,11 @@ object TaskCenter {
         // 判定用 needsAccept（未领、未锁、未接取、未完成），不再精确匹配 "not_accepted"——
         // 上游状态字段改过名，精确匹配会把真实可接的任务全过滤掉。
         val tasks = runCatching { listTasks(account) }.getOrDefault(emptyList())
+        val view = catalog(tasks)
         if (tasks.isEmpty()) {
             log(I18n.t("上游没有下发任务"))
+            // 一条都没下发时，目录更有用：至少告诉用户池子里有什么。
+            log(I18n.t("任务目录已知 %d 项，本轮一条都没下发", view.known))
         } else {
             // 把状态摊开打出来：任务在但接不了的时候，一眼能看出卡在哪。
             log(I18n.t(
@@ -616,6 +756,14 @@ object TaskCenter {
                 tasks.count { it.claimed },
                 tasks.count { it.locked },
             ))
+            // 目录核对：下发的只是池子里这一轮的切片，差额要明说，别让人以为任务就这些。
+            log(I18n.t("目录 %d 项，本轮下发 %d 项", view.known, view.delivered))
+            if (view.chainNext.isNotBlank()) {
+                log(I18n.t("链式任务下一环：%s（逐日解锁，前一环没过做不了下一环）", view.chainNext))
+            }
+            if (view.nightNow && tasks.any { it.code.equals("black_cat", true) && !it.done }) {
+                log(I18n.t("夜猫子窗口开着，现在聊一次就能点亮"))
+            }
         }
         val todo = tasks.filter { it.needsAccept }
         if (todo.isNotEmpty()) {
@@ -686,13 +834,28 @@ object TaskCenter {
         val traveled = runCatching { travel(account, log) }.getOrDefault(false)
         sleep(600)
 
+        // 5.5) 国内版：打一次真实对话
+        //
+        // 「和 AI 聊天 5 次」「夜猫子」这类只认 chat 接口的真实请求；
+        // v2/report 的事件上报能点亮客户端活跃，但替代不了对话。
+        // 打一次 max_tokens=1 的 ping 是最小成本，剩下 4 次留给人自己聊——
+        // 连刷 5 条空对话既烧额度，也是最像脚本的行为。
+        if (account.region != Region.GLOBAL) {
+            val probe = runCatching { AccountProbe.probe(account) }.getOrNull()
+            when (probe?.health) {
+                "ok" -> log(I18n.t("已发 1 次真实对话（聊天类任务要 5 次，其余自己聊）"))
+                "credit" -> log(I18n.t("积分不足，未发对话"))
+                else -> { /* 探测失败不改任务结论：可能只是这个号没模型权限 */ }
+            }
+            sleep(700)
+        }
+
         // 6) 国际版：一次性加油包 + 每日活跃奖励
         //
         // 国际版没有国内版那种「每日签到」，它是「当天在客户端发起过至少一次对话，
         // 次日发放 30/50 积分」。所以这里真打一次最小对话（max_tokens=1）把当天的活跃点亮，
         // 顺带把上面那些活跃上报也变成真实行为——只上报不上游不认。
-        if (account.region == Region.GLOBAL) {
-            val trial = call("POST", "$base/billing/ide/trial", account, "{}")
+        if (account.region == Region.GLOBAL) {            val trial = call("POST", "$base/billing/ide/trial", account, "{}")
             val text = errorText(trial)
             when {
                 trial.status in 200..299 && (trial.body?.codeOk() ?: false) ->
@@ -738,13 +901,26 @@ object TaskCenter {
         else -> I18n.t("这次没有可做的任务")
     }
 
-    /** 领奖：chat 域 400 时降级 web 域（部分任务只有网页入口能领）。 */
+    /**
+     * 领奖。
+     *
+     * 国内版**必须走 Web 域**：`www.workbuddy.cn/activity/growth/tasks/{code}/claim`
+     * 且带 `x-client-platform: web`。CLI 域的 `/v2/activity/growth/tasks/reward/claim`
+     * 是条死路，恒返回 400——早期版本先打 chat 域再降级，等于每个任务白吃一次 400，
+     * 还把重试间隔拖长。现在顺序反过来：web 先打，chat 只做兜底。
+     * 实测（2026-12）：web 域带 `x-client-platform: web` 直接 200；CLI 域那条
+     * `/v2/.../reward/claim` 无论带什么头都是 400，别再回头试。
+     * 国际版没有这套结算协议，仍走官方域。
+     */
     private fun claim(account: Account, code: String): Resp {
         val path = "/activity/growth/tasks/$code/claim"
-        val first = call("POST", chatBase(account.region) + path, account)
-        if (first.status != 400) return first
-        val web = if (account.region == Region.GLOBAL) Wire.GLOBAL_BASE else "https://www.workbuddy.cn"
-        return call("POST", web + path, account, platform = "web")
+        if (account.region == Region.GLOBAL) {
+            return call("POST", Wire.GLOBAL_BASE + path, account, platform = "web")
+        }
+        val web = call("POST", "https://www.workbuddy.cn" + path, account, platform = "web")
+        if (web.status in 200..299) return web
+        // 兜底：少数任务挂在 chat 域上，裸路径（不带 /v2）仍然有效。
+        return call("POST", chatBase(account.region) + path, account)
     }
 
     private fun chatEvent(account: Account): JSONObject {

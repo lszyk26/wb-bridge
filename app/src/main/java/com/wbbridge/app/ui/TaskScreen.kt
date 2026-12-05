@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
+import com.wbbridge.app.net.TaskCatalog
 import com.wbbridge.app.net.TaskCenter
 
 /**
@@ -59,6 +60,10 @@ fun TaskScreen(state: AppState) {
     val snapshot = state.taskSnapshot
     val running = state.taskRunning
     var expanded by remember { mutableStateOf<String?>(null) }
+    // 目录对齐是纯计算，任务列表变了再重算；不要放进 LazyColumn 的 item 里反复算。
+    val catalog = remember(snapshot?.tasks) {
+        snapshot?.let { TaskCenter.catalog(it.tasks) }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -80,6 +85,10 @@ fun TaskScreen(state: AppState) {
                 onOpenGrowth = { state.openBrowser("https://www.workbuddy.cn/profile/growth-center") },
                 onBatchChange = { state.updateBatchTasks(it) },
             )
+        }
+
+        if (catalog != null && active?.region != Region.GLOBAL) {
+            item(key = "catalog") { CatalogCard(catalog) }
         }
 
         if (state.taskResults.isNotEmpty()) {
@@ -701,4 +710,203 @@ private fun TaskRow(task: TaskCenter.Task, open: Boolean, onToggle: () -> Unit) 
             }
         }
     }
+}
+
+/**
+ * 任务目录：把「上游有、这轮没下发」的任务也列出来。
+ *
+ * 默认折叠——它是张对照表，不是待办清单。展开后每行只标两件事：
+ * 这轮有没有下发、App 能替用户做到哪一步。
+ * 这两条不写清楚，用户要么以为任务就这么几条，要么以为点一次「一键执行」全部都会自动完成。
+ */
+@Composable
+private fun CatalogCard(view: TaskCenter.CatalogView) {
+    var open by remember { mutableStateOf(false) }
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("任务目录"), style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        tr("已知 %d 项 · 本轮下发 %d 项", view.known, view.delivered),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = { open = !open },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(if (open) tr("收起") else tr("展开"), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            if (view.chainNext.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr("链式下一环 %s，前面的没过做不了", view.chainNext),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            if (view.nightNow) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    tr("夜猫子窗口开着（23:00-08:00）"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+
+            AnimatedVisibility(visible = open) {
+                Column(Modifier.padding(top = 8.dp)) {
+                    TaskCatalog.Kind.entries.forEach { kind ->
+                        val rows = view.rows.filter { it.entry.kind == kind }
+                        if (rows.isEmpty()) return@forEach
+                        Text(
+                            kindLabel(kind),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                        )
+                        rows.forEach { row -> CatalogLine(row) }
+                    }
+
+                    Text(
+                        tr("其他入口"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    )
+                    TaskCatalog.SHORTCUTS.forEach { shortcut -> ShortcutLine(shortcut) }
+
+                    Text(
+                        tr("云端任务池共 23 项，按账号动态下发；目录收录已确认代号的 %d 项，其余以接口返回为准。", view.cloudKnown),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogLine(row: TaskCenter.CatalogRow) {
+    val entry = row.entry
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.padding(top = 5.dp).size(5.dp).clip(CircleShape).background(
+                when {
+                    row.done -> MaterialTheme.colorScheme.primary
+                    row.delivered -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                },
+            ),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.title,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (row.delivered) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = buildList {
+                if (entry.code.isNotBlank()) add(entry.code)
+                if (entry.note.isNotBlank()) add(entry.note)
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        ModePill(if (row.delivered) entry.mode else null)
+    }
+}
+
+@Composable
+private fun ModePill(mode: TaskCatalog.Mode?) {
+    val label = when (mode) {
+        TaskCatalog.Mode.AUTO -> tr("自动")
+        TaskCatalog.Mode.ACCEPT -> tr("接取")
+        TaskCatalog.Mode.MANUAL -> tr("手动")
+        null -> tr("未下发")
+    }
+    val color = when (mode) {
+        TaskCatalog.Mode.AUTO -> MaterialTheme.colorScheme.primary
+        TaskCatalog.Mode.ACCEPT -> MaterialTheme.colorScheme.tertiary
+        TaskCatalog.Mode.MANUAL -> MaterialTheme.colorScheme.onSurfaceVariant
+        null -> MaterialTheme.colorScheme.outline
+    }
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = color.copy(alpha = 0.10f),
+        contentColor = color,
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun ShortcutLine(shortcut: TaskCatalog.Shortcut) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            shortcut.title,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            shortcut.alias,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (shortcut.inApp) tr("已支持") else tr("需手动"),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (shortcut.inApp) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline
+            },
+        )
+    }
+}
+
+@Composable
+private fun kindLabel(kind: TaskCatalog.Kind): String = when (kind) {
+    TaskCatalog.Kind.CHAIN -> tr("链式任务（逐日解锁）")
+    TaskCatalog.Kind.CLOUD -> tr("云端任务")
+    TaskCatalog.Kind.MANUAL -> tr("人工任务")
 }
