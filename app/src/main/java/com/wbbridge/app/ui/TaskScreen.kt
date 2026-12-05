@@ -162,6 +162,14 @@ fun TaskScreen(state: AppState) {
                     onToggle = { expanded = if (open) null else task.code },
                 )
             }
+            item(key = "tasks-hint") {
+                Text(
+                    tr("「待接取」的任务点一键执行会自动接取，上游从接取后才开始计数。标着具体操作的任务（发对话、传文件之类）要你自己做一次，App 不会替你伪造。"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
@@ -544,6 +552,28 @@ private fun TaskRow(task: TaskCenter.Task, open: Boolean, onToggle: () -> Unit) 
                     maxLines = if (open) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 状态标签：一眼看出这任务是「还没接」还是「等着领」。
+                val tag = when {
+                    task.claimed -> tr("已领取") to MaterialTheme.colorScheme.onSurfaceVariant
+                    task.claimable -> tr("可领取") to MaterialTheme.colorScheme.tertiary
+                    task.locked -> tr("未解锁") to MaterialTheme.colorScheme.onSurfaceVariant
+                    task.accepted -> tr("已接取") to MaterialTheme.colorScheme.primary
+                    task.needsAccept -> tr("待接取") to MaterialTheme.colorScheme.error
+                    else -> null
+                }
+                if (tag != null) {
+                    Surface(shape = MaterialTheme.shapes.small, color = tag.second.copy(alpha = 0.12f)) {
+                        Text(
+                            tag.first,
+                            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tag.second,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (task.credit.isNotBlank()) {
                     Text(
                         task.credit,

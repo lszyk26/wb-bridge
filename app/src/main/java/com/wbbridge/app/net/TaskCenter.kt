@@ -38,9 +38,17 @@ object TaskCenter {
         val claimed: Boolean,
         val locked: Boolean,
         val credit: String,
+        /** 进度已满或上游明说完成；claimed 表示奖励已经领走。 */
+        val completed: Boolean = false,
     ) {
-        val done: Boolean get() = claimed || status == "completed"
+        val done: Boolean get() = claimed || completed
         val claimable: Boolean get() = done && !claimed
+        /** 已接取（上游开始计数）。没接取的任务做了也不算数。 */
+        val accepted: Boolean
+            get() = status == "accepted" || status == "in_progress" || status == "processing"
+        /** 还没接取：现在该做的是「去完成」，不是等它自己完成。 */
+        val needsAccept: Boolean
+            get() = !claimed && !locked && !accepted && !done
         val ratio: Float
             get() = when {
                 target > 0 -> (current.toFloat() / target).coerceIn(0f, 1f)
@@ -210,42 +218,69 @@ object TaskCenter {
      *
      * 上游对「今天已经签过」和「活动没开」都回 10001，光看 code 分不出来——所以先拉一次
      * 活动状态再判定：活动开着才叫「今日已签到」，没开就是「签到未开放」，不再谎报。
+     *
+     * 国内版签到入口在客户端叫「Buddy 加油站」，但网页端个人中心也有一份；
+     * 主域签不动时换网页域再试一次，别因为一个域没开活动就断定签不了。
      */
     fun checkin(account: Account): CheckinOutcome {
         val status = checkinStatus(account)
-        val base = billingBase(account.region)
-        val resp = call("POST", "$base/v2/billing/meter/daily-checkin", account, "{}")
-        val code = resp.body?.optInt("code", -1) ?: -1
-        val text = errorText(resp)
-        return when {
-            resp.status in 200..299 && code == 0 -> CheckinOutcome(CheckinState.SUCCESS)
-            code == 10001 || text.contains("10001") -> when {
-                // 活动明确开着：10001 就是「今天签过了」。
-                status.active || status.checkedIn ->
-                    CheckinOutcome(CheckinState.ALREADY)
-                // 活动没开：不能签，也不该说成已签。
-                else -> CheckinOutcome(CheckinState.INACTIVE, text)
-            }
-            else -> CheckinOutcome(CheckinState.FAILED, text)
+        val bases = buildList {
+            add(billingBase(account.region))
+            val web = if (account.region == Region.GLOBAL) Wire.GLOBAL_BASE else "https://www.workbuddy.cn"
+            if (web != billingBase(account.region)) add(web)
         }
+        var last = CheckinOutcome(CheckinState.FAILED, I18n.t("连接失败"))
+        for ((index, base) in bases.withIndex()) {
+            val resp = call("POST", "$base/v2/billing/meter/daily-checkin", account, "{}")
+            val code = resp.body?.optInt("code", -1) ?: -1
+            val text = errorText(resp)
+            last = when {
+                resp.status in 200..299 && code == 0 -> CheckinOutcome(CheckinState.SUCCESS)
+                code == 10001 || text.contains("10001") -> when {
+                    // 活动明确开着：10001 就是「今天签过了」。
+                    status.active || status.checkedIn ->
+                        CheckinOutcome(CheckinState.ALREADY)
+                    // 活动没开：不能签，也不该说成已签。
+                    else -> CheckinOutcome(CheckinState.INACTIVE, text)
+                }
+                else -> CheckinOutcome(CheckinState.FAILED, text)
+            }
+            // 成功 / 已签 / 明确失败都不再换域重试；只有「未开放」才可能是这个域没活动。
+            if (last.state != CheckinState.INACTIVE || index == bases.lastIndex) break
+            sleep(600)
+        }
+        return last
     }
 
 
-    /** 任务列表；国际版把「等级族」和「桌面族」两份合并，同 code 取状态更靠后的那份。 */
+    /**
+     * 任务列表。
+     *
+     * 国内版和国际版的任务族在不同域上各有一份，全部拉回来按 code 合并，同 code 取状态更靠后的那份。
+     * 网页域也兜一份：客户端任务页为空时，网页端往往还有连登、盲盒这类入口。
+     */
     private fun listTasks(account: Account): List<Task> {
         val merged = LinkedHashMap<String, Task>()
-        val base = chatBase(account.region)
-        val sources = mutableListOf<Pair<String, String?>>(base + "/v2/activity/growth/tasks" to null)
-        if (account.region == Region.GLOBAL) {
-            sources.add(0, base + "/activity/growth/tasks" to null)
-        }
+        val chat = chatBase(account.region)
+        val web = if (account.region == Region.GLOBAL) Wire.GLOBAL_BASE else "https://www.workbuddy.cn"
+        val sources = mutableListOf(
+            chat + "/v2/activity/growth/tasks" to null,
+            chat + "/activity/growth/tasks" to null,
+            web + "/activity/growth/tasks" to "web",
+        )
         for ((url, platform) in sources) {
             val resp = call("GET", url, account, platform = platform)
             if (resp.status !in 200..299) continue
-            val rows = resp.body?.data()?.optJSONArray("tasks") ?: continue
+            val data = resp.body?.data() ?: continue
+            // 任务数组可能挂在 tasks / list / items 上，字段名上游改过几次。
+            val rows = data.optJSONArray("tasks")
+                ?: data.optJSONArray("list")
+                ?: data.optJSONArray("items")
+                ?: continue
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
                 val task = parseTask(row)
+                if (task.code.isBlank()) continue
                 val old = merged[task.code]
                 if (old == null || rank(task) > rank(old)) merged[task.code] = task
             }
@@ -255,34 +290,55 @@ object TaskCenter {
 
     private fun rank(task: Task): Int = when {
         task.claimed -> 50
-        task.status == "completed" -> 40
-        task.status == "accepted" || task.status == "in_progress" -> 30
-        task.status == "not_accepted" -> 20
+        task.done -> 40
+        task.accepted -> 30
         task.locked -> 5
-        else -> 0
+        else -> 20
     }
 
     private fun parseTask(row: JSONObject): Task {
-        val progress = row.optJSONObject("progress")
-        val code = row.optString("task_code").ifBlank { row.optString("code") }
+        val progress = row.optJSONObject("progress") ?: row.optJSONObject("task_progress")
+        val code = row.optString("task_code")
+            .ifBlank { row.optString("code") }
+            .ifBlank { row.optString("taskCode") }
         val title = row.optString("title")
             .ifBlank { row.optString("name") }
             .ifBlank { row.optString("task_name") }
             .ifBlank { code }
+        // 状态字段名上游改过：accept_status / status / task_status / state 都可能出现。
+        val status = row.optString("accept_status")
+            .ifBlank { row.optString("status") }
+            .ifBlank { row.optString("task_status") }
+            .ifBlank { row.optString("state") }
+            .trim()
+            .lowercase()
         val claimed = row.optBoolean("claimed", false) ||
-            row.optString("accept_status") == "claimed"
+            row.optBoolean("is_claimed", false) ||
+            status == "claimed" ||
+            status == "reward_claimed"
+        val current = progress?.optInt("current", 0) ?: 0
+        val target = progress?.optInt("target", 0) ?: 0
+        val locked = row.optBoolean("locked", false) ||
+            row.optBoolean("is_locked", false) ||
+            status == "locked"
+        // 完成判定不能只认字符串：进度满了也算完成，否则奖励永远领不到。
+        val completed = status == "completed" ||
+            status == "finished" ||
+            status == "done" ||
+            (target > 0 && current >= target)
         val credit = row.optJSONObject("reward")?.let {
             it.optString("credit").ifBlank { it.optString("credits") }
         }.orEmpty()
         return Task(
             code = code,
             title = title,
-            status = row.optString("accept_status").ifBlank { row.optString("status") },
-            current = progress?.optInt("current", 0) ?: 0,
-            target = progress?.optInt("target", 0) ?: 0,
+            status = status,
+            current = current,
+            target = target,
             claimed = claimed,
-            locked = row.optBoolean("locked", false),
+            locked = locked,
             credit = credit,
+            completed = completed,
         )
     }
 
@@ -340,8 +396,26 @@ object TaskCenter {
         sleep(700)
 
         // 4) 接取 + 领奖
+        //
+        // 「去完成」这一步不能省：上游只在接取之后才开始计数，跳过它直接做操作等于白做。
+        // 判定用 needsAccept（未领、未锁、未接取、未完成），不再精确匹配 "not_accepted"——
+        // 上游状态字段改过名，精确匹配会把真实可接的任务全过滤掉。
         val tasks = runCatching { listTasks(account) }.getOrDefault(emptyList())
-        val todo = tasks.filter { !it.claimed && !it.locked && it.status == "not_accepted" }
+        if (tasks.isEmpty()) {
+            log(I18n.t("上游没有下发任务"))
+        } else {
+            // 把状态摊开打出来：任务在但接不了的时候，一眼能看出卡在哪。
+            log(I18n.t(
+                "任务 %d 个：可接 %d · 已接 %d · 可领 %d · 已领 %d · 未解锁 %d",
+                tasks.size,
+                tasks.count { it.needsAccept },
+                tasks.count { it.accepted },
+                tasks.count { it.claimable },
+                tasks.count { it.claimed },
+                tasks.count { it.locked },
+            ))
+        }
+        val todo = tasks.filter { it.needsAccept }
         if (todo.isNotEmpty()) {
             log(I18n.t("接取 %d 个任务", todo.size))
             val codes = JSONArray()
@@ -355,11 +429,27 @@ object TaskCenter {
             if (resp.status in 200..299 && (resp.body?.codeOk() ?: false)) {
                 accepted = todo.size
             } else {
-                failed++
-                log(I18n.t("接取失败：%s", errorText(resp)))
+                // 批量接取失败就逐个接：有的任务只在单条接口上能接。
+                var single = 0
+                for (task in todo) {
+                    val one = call(
+                        "POST",
+                        "$chat/v2/activity/growth/tasks/accept",
+                        account,
+                        JSONObject().put("task_codes", JSONArray().put(task.code)).toString(),
+                    )
+                    if (one.status in 200..299 && (one.body?.codeOk() ?: false)) {
+                        single++
+                    } else {
+                        log(I18n.t("接取「%s」失败：%s", task.title, errorText(one)))
+                    }
+                    sleep(600)
+                }
+                accepted = single
+                if (single == 0) failed++
             }
             sleep(800)
-        } else {
+        } else if (tasks.isNotEmpty()) {
             log(I18n.t("没有可接的任务"))
         }
 
@@ -386,7 +476,11 @@ object TaskCenter {
         val final = runCatching { listTasks(account) }.getOrDefault(after)
         val done = final.count { it.done }
 
-        // 5) 国际版：一次性加油包
+        // 5) 国际版：一次性加油包 + 每日活跃奖励
+        //
+        // 国际版没有国内版那种「每日签到」，它是「当天在客户端发起过至少一次对话，
+        // 次日发放 30/50 积分」。所以这里真打一次最小对话（max_tokens=1）把当天的活跃点亮，
+        // 顺带把上面那些活跃上报也变成真实行为——只上报不上游不认。
         if (account.region == Region.GLOBAL) {
             val trial = call("POST", "$base/billing/ide/trial", account, "{}")
             val text = errorText(trial)
@@ -395,6 +489,14 @@ object TaskCenter {
                     log(I18n.t("加油包已领取"))
                 text.contains("14051") -> log(I18n.t("加油包已领过"))
                 else -> log(I18n.t("加油包：%s", text.ifBlank { I18n.t("暂不可领") }))
+            }
+            sleep(700)
+            val active = runCatching { AccountProbe.probe(account) }.getOrNull()
+            when (active?.health) {
+                "ok" -> log(I18n.t("今日活跃已点亮，积分次日到账"))
+                "credit" -> log(I18n.t("积分不足，活跃未点亮"))
+                "auth", "restricted" -> log(I18n.t("账号不可用，活跃未点亮"))
+                else -> log(I18n.t("活跃点亮失败：%s", active?.message?.ifBlank { I18n.t("未知错误") } ?: I18n.t("未知错误")))
             }
         }
 

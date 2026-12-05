@@ -171,6 +171,17 @@ object I18n {
         Triple("已签到", "Checked in", "チェックイン済み"),
         Triple("签到失败", "Check-in failed", "チェックイン失敗"),
         Triple("签到未知", "Check-in unknown", "チェックイン不明"),
+        Triple("上游没有下发任务", "No tasks issued by the server", "サーバーからタスクが配信されていません"),
+        Triple("任务 %d 个：可接 %d · 已接 %d · 可领 %d · 已领 %d · 未解锁 %d", "%d tasks: %d to accept · %d accepted · %d claimable · %d claimed · %d locked", "タスク %d 件：受諾可 %d · 受諾済 %d · 受取可 %d · 受取済 %d · 未解放 %d"),
+        Triple("接取「%s」失败：%s", "Could not accept %s: %s", "「%s」の受諾に失敗：%s"),
+        Triple("今日活跃已点亮，积分次日到账", "Daily activity lit, credits arrive tomorrow", "本日のアクティブを記録、クレジットは翌日付与"),
+        Triple("积分不足，活跃未点亮", "Not enough credits, activity not lit", "クレジット不足、アクティブ未記録"),
+        Triple("账号不可用，活跃未点亮", "Account unusable, activity not lit", "アカウント利用不可、アクティブ未記録"),
+        Triple("活跃点亮失败：%s", "Could not light activity: %s", "アクティブ記録に失敗：%s"),
+        Triple("去完成", "Go do it", "達成へ"),
+        Triple("待接取", "Not accepted", "未受諾"),
+        Triple("已接取", "Accepted", "受諾済み"),
+        Triple("「待接取」的任务点一键执行会自动接取，上游从接取后才开始计数。标着具体操作的任务（发对话、传文件之类）要你自己做一次，App 不会替你伪造。", "Tasks marked \"Not accepted\" are accepted automatically when you tap Run — the server only starts counting after acceptance. Tasks that name a specific action (send a chat, upload a file) need you to do it once; the app will not fake it for you.", "「未受諾」のタスクは一括実行で自動的に受諾されます。サーバーは受諾後からカウントを開始します。特定の操作が必要なタスク（会話送信、ファイルアップロードなど）はご自身で実行してください。アプリが代行して偽装することはありません。"),
 
         Triple("已刷新", "Refreshed", "更新しました"),
 
