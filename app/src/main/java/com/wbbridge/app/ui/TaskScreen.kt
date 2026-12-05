@@ -15,9 +15,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
@@ -264,7 +266,10 @@ private fun TaskHero(
             }
 
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 StatPill(tr("连登"), if (snapshot != null) tr("%d 天", snapshot.streak) else "—")
                 StatPill(
                     tr("已完成"),
@@ -274,6 +279,11 @@ private fun TaskHero(
                     tr("可领"),
                     snapshot?.let { it.tasks.count { task -> task.claimable }.toString() } ?: "—",
                 )
+                // 能量和盲盒只有国内版成长计划有，查不到（-1）就不显示，不占位。
+                val energy = snapshot?.growth?.energy ?: -1
+                if (energy >= 0) {
+                    StatPill(tr("能量"), energy.toString())
+                }
             }
 
             // 批量开关：默认开。养号场景里「所有号一起跑」才是常用动作。

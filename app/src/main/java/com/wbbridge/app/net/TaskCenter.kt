@@ -63,7 +63,31 @@ object TaskCenter {
         val streak: Int = 0,
         val tasks: List<Task> = emptyList(),
         val message: String = "",
+        val growth: Growth = Growth(),
     )
+
+    /**
+     * 成长计划的附属资源。
+     *
+     * 国内版「成长计划」除了任务，还有三件每天能做的事：签到、派 Buddy 旅行、开盲盒。
+     * 前两件给积分，盲盒给的是形象（不产积分，但消耗攒下来的能量，放着也是浪费）。
+     *
+     * 这几个端点是网页版成长中心在用的，查不到时返回空对象，不影响主流程——
+     * 国际版没有这套玩法，请求会 404，那是正常的。
+     */
+    data class Growth(
+        /** 当前能量；-1 表示没查到。 */
+        val energy: Int = -1,
+        /** 开一次盲盒要多少能量，默认 10。 */
+        val boxCost: Int = 10,
+        /** Buddy 状态：idle 可派出 / traveling 在路上。 */
+        val buddyState: String = "",
+        /** 最近一次开出来的形象名，空表示这次没开。 */
+        val lastBox: String = "",
+    ) {
+        val boxes: Int get() = if (energy < 0 || boxCost <= 0) 0 else energy / boxCost
+        val travelReady: Boolean get() = buddyState == "idle" || buddyState == "arrived"
+    }
 
     data class RunResult(
         val ok: Boolean,
@@ -81,6 +105,10 @@ object TaskCenter {
         val total: Int = 0,
         /** 明确失败的步骤数；0 才算「一切正常」。 */
         val failed: Int = 0,
+        /** 这次开了几个盲盒。 */
+        val boxes: Int = 0,
+        /** Buddy 是否派出旅行。 */
+        val traveled: Boolean = false,
     )
 
     /** 签到结论。ALREADY 与 INACTIVE 必须分开：上游都用 10001 打发，但意思完全不同。 */
@@ -188,7 +216,8 @@ object TaskCenter {
         }
 
         val tasks = runCatching { listTasks(account) }.getOrElse { emptyList() }
-        return Snapshot(status.active, status.checkedIn, streak, tasks, status.error)
+        val growthInfo = runCatching { growth(account) }.getOrDefault(Growth())
+        return Snapshot(status.active, status.checkedIn, streak, tasks, status.error, growthInfo)
     }
 
     /** 签到活动状态：新路径优先，旧路径兜底。 */
@@ -250,6 +279,102 @@ object TaskCenter {
             sleep(600)
         }
         return last
+    }
+
+    // ---------------------------------------------------------------- //
+    // 成长计划：能量 / 盲盒 / Buddy 旅行
+    // ---------------------------------------------------------------- //
+
+    /**
+     * 查能量和 Buddy 状态。
+     *
+     * 字段名上游没公开文档，只能按几种可能的键逐个试：energy / energy_value / balance。
+     * 全miss就当没查到（energy = -1），UI 不显示这一块，不误导。
+     */
+    fun growth(account: Account): Growth {
+        val chat = chatBase(account.region)
+        val resp = call("GET", "$chat/activity/growth/energy", account)
+        if (resp.status !in 200..299) return Growth()
+        val data = resp.body?.data() ?: return Growth()
+
+        val energy = listOf("energy", "energy_value", "energyValue", "balance", "value")
+            .firstNotNullOfOrNull { key -> if (data.has(key)) data.optInt(key, -1) else null }
+            ?: -1
+        val cost = listOf("box_cost", "boxCost", "open_cost", "openCost", "cost")
+            .firstNotNullOfOrNull { key -> if (data.has(key)) data.optInt(key, 0) else null }
+            ?.takeIf { it > 0 } ?: 10
+        val buddy = data.optJSONObject("buddy")
+        val state = buddy?.optString("state")
+            .orEmpty()
+            .ifBlank { buddy?.optString("status").orEmpty() }
+            .ifBlank { data.optString("buddy_state") }
+            .lowercase()
+        return Growth(energy = energy, boxCost = cost, buddyState = state)
+    }
+
+    /**
+     * 开盲盒，能量够几次开几次。
+     *
+     * 每次 10 能量，产出的是 Buddy 形象不是积分——所以日志里只报开出了什么，
+     * 不把它算进「领到多少奖励」，免得又变成另一种数字虚高。
+     */
+    private fun openBoxes(account: Account, log: (String) -> Unit): Int {
+        val chat = chatBase(account.region)
+        val before = growth(account)
+        if (before.energy < 0) return 0
+        if (before.boxes <= 0) {
+            log(I18n.t("能量 %d，不够开一次盲盒", before.energy))
+            return 0
+        }
+        var opened = 0
+        // 一次最多开 10 个：能量攒再多也别在一次执行里刷太久，中途失败就停。
+        val times = before.boxes.coerceAtMost(10)
+        while (opened < times) {
+            val resp = call("POST", "$chat/activity/growth/buddy/open", account, "{}")
+            val data = resp.body?.data()
+            val ok = resp.status in 200..299 && (resp.body?.codeOk() ?: false)
+            if (!ok) break
+            opened++
+            // 开出来的形象名可能挂在 buddy.name / name / reward.name 上。
+            val name = data?.optJSONObject("buddy")?.optString("name").orEmpty()
+                .ifBlank { data?.optString("name").orEmpty() }
+                .ifBlank { data?.optJSONObject("reward")?.optString("name").orEmpty() }
+            log(I18n.t("开箱成功，剩余能量 %d：%s", (before.energy - opened * before.boxCost).coerceAtLeast(0), name.ifBlank { I18n.t("新形象") }))
+            sleep(700)
+        }
+        if (opened == 0) log(I18n.t("盲盒没开成"))
+        return opened
+    }
+
+    /**
+     * 派 Buddy 旅行：先领上一次的到达奖励，再派出去。
+     *
+     * 到达奖励一直挂着不会过期，所以先 claim 再 depart 是安全的；重复调用不会重复扣。
+     * 旅行带回的是真积分（R 级几十、UR 稳定 8~9/次），比盲盒有价值。
+     */
+    private fun travel(account: Account, log: (String) -> Unit): Boolean {
+        val chat = chatBase(account.region)
+        val claim = call("POST", "$chat/activity/growth/buddy/travel/claim", account, "{}")
+        if (claim.status in 200..299 && (claim.body?.codeOk() ?: false)) {
+            val data = claim.body?.data()
+            val credit = data?.optJSONObject("reward")?.let {
+                it.optString("credit").ifBlank { it.optString("credits") }
+            }.orEmpty().ifBlank { data?.optString("credit").orEmpty() }
+            log(if (credit.isNotBlank()) I18n.t("旅行带回 %s 积分", credit) else I18n.t("已领取旅行奖励"))
+            sleep(700)
+        }
+        val depart = call("POST", "$chat/activity/growth/buddy/travel/depart", account, "{}")
+        val ok = depart.status in 200..299 && (depart.body?.codeOk() ?: false)
+        val text = errorText(depart)
+        when {
+            ok -> log(I18n.t("Buddy 已出发旅行"))
+            text.contains("already", true) || text.contains("traveling", true) || text.contains("已派") ->
+                log(I18n.t("Buddy 已在旅行中"))
+            text.contains("次数", true) || text.contains("limit", true) ->
+                log(I18n.t("今日派遣次数已用完"))
+            else -> { /* 没领养 / 没这个玩法，静默跳过——不是失败 */ }
+        }
+        return ok
     }
 
 
@@ -476,7 +601,15 @@ object TaskCenter {
         val final = runCatching { listTasks(account) }.getOrDefault(after)
         val done = final.count { it.done }
 
-        // 5) 国际版：一次性加油包 + 每日活跃奖励
+        // 5) 成长计划的三件日常：开盲盒、派 Buddy 旅行。
+        //
+        // 这两个是网页版成长中心里的独立入口，跟任务列表不是一套：
+        // 盲盒花能量出形象（不产积分），旅行带回真积分。国际版没有这套，404 静默跳过。
+        val openedBoxes = runCatching { openBoxes(account, log) }.getOrDefault(0)
+        val traveled = runCatching { travel(account, log) }.getOrDefault(false)
+        sleep(600)
+
+        // 6) 国际版：一次性加油包 + 每日活跃奖励
         //
         // 国际版没有国内版那种「每日签到」，它是「当天在客户端发起过至少一次对话，
         // 次日发放 30/50 积分」。所以这里真打一次最小对话（max_tokens=1）把当天的活跃点亮，
@@ -512,6 +645,8 @@ object TaskCenter {
             accepted = accepted,
             total = final.size,
             failed = failed,
+            boxes = openedBoxes,
+            traveled = traveled,
         )
     }
 
