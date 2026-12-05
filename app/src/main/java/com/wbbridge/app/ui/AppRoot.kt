@@ -446,8 +446,8 @@ private fun AccountsTab(state: AppState) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "conn") { ConnectionBar(state) }
 
@@ -524,7 +524,7 @@ private fun AccountsTab(state: AppState) {
                             ),
                         )
                         .pointerInput(account.id) {
-                            val gap = 10.dp.toPx()
+                            val gap = 8.dp.toPx()
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -616,7 +616,7 @@ private fun ConnectionBar(state: AppState) {
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().height(54.dp).clickable { state.copy(I18n.t("端点"), SERVER_BASE_URL) },
+        modifier = Modifier.fillMaxWidth().height(46.dp).clickable { state.copy(I18n.t("端点"), SERVER_BASE_URL) },
     ) {
         Row(
             Modifier.padding(horizontal = 18.dp),
@@ -748,16 +748,11 @@ private fun AccountCard(
         border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null,
     ) {
         Row(
-            Modifier.padding(start = 10.dp, top = 13.dp, bottom = 13.dp, end = 4.dp),
+            Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 左侧状态色条：扫一眼就能分出好坏，不用逐张读文字。
             Box(
-                Modifier.width(3.dp).height(46.dp).clip(CircleShape).background(status.second),
-            )
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier.size(40.dp).clip(CircleShape)
+                Modifier.size(36.dp).clip(CircleShape)
                     .background(
                         if (active) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant,
@@ -766,18 +761,18 @@ private fun AccountCard(
             ) {
                 Text(
                     account.label.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                // 名字单独占一行、能省略，徽章永远排在后面：长邮箱账号也不会把「新号」挤成两行。
+                // 第一行：名字 + 徽章。名字能省略，徽章永远排在后面。
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         account.label,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -788,14 +783,14 @@ private fun AccountCard(
                         exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.8f),
                     ) {
                         Row {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Surface(
                                 shape = MaterialTheme.shapes.small,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                             ) {
                                 Text(
                                     tr("当前"),
-                                    Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    Modifier.padding(horizontal = 5.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
@@ -806,28 +801,28 @@ private fun AccountCard(
                     }
                     AgeChip(account)
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    tr(if (account.region == Region.GLOBAL) "国际版 · %s" else "国内版 · %s", account.uid.ifBlank { "—" }),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // 第二行：状态 + 平台 + 到期 + uid，一行说完；放不下省略尾部。
+                val platform = tr(if (account.region == Region.GLOBAL) "国际版" else "国内版")
+                val expiry = if (account.expiresAtMillis > 0L) " · " + expiryText(account) else ""
+                val meta = platform + expiry + if (account.uid.isNotBlank()) " · " + account.uid else ""
                 Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(status.second))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(status.second))
                     Spacer(Modifier.width(5.dp))
-                    Text(status.first, style = MaterialTheme.typography.labelSmall, color = status.second, maxLines = 1)
-                    if (account.expiresAtMillis > 0L) {
-                        Text(
-                            " · ${expiryText(account)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        status.first,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = status.second,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        " · $meta",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 CreditLine(account)
@@ -836,7 +831,7 @@ private fun AccountCard(
                 Icons.Rounded.CheckCircle,
                 contentDescription = if (active) tr("当前账号") else null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp).scale(checkScale).alpha(checkAlpha),
+                modifier = Modifier.size(18.dp).scale(checkScale).alpha(checkAlpha),
             )
         }
     }
@@ -871,38 +866,30 @@ private fun CreditLine(account: Account) {
     val low = total > 0.0 && ratio <= 0.15f
     val color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    // 一行解决：数字在左，进度条吃掉剩下的宽度。赠送和重置日期放详情页，卡片只留最要紧的。
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            tr("积分 %s / %s", formatCreditBalance(remain), formatCreditBalance(total)),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (account.creditBonus > 0.0) {
+            Spacer(Modifier.width(4.dp))
             Text(
-                tr("积分 %s / %s", formatCreditBalance(remain), formatCreditBalance(total)),
+                tr("+%s", formatCreditBalance(account.creditBonus)),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = color,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
-            if (account.creditBonus > 0.0) {
-                Text(
-                    tr(" · 赠送 %s", formatCreditBalance(account.creditBonus)),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            if (account.creditResetAt > 0L) {
-                Text(
-                    tr(" · %s 重置", formatResetDate(account.creditResetAt)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
         if (total > 0.0) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.width(8.dp))
             LinearProgressIndicator(
                 progress = { shown },
-                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                modifier = Modifier.weight(1f).height(3.dp).clip(CircleShape),
                 color = color,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )

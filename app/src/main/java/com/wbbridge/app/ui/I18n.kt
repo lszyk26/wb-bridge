@@ -205,6 +205,7 @@ object I18n {
         Triple("消耗", "Spent", "消費"),
         Triple("本期余额", "Balance", "今期の残高"),
         Triple("积分 %s / %s", "Credits %s / %s", "クレジット %s / %s"),
+        Triple("+%s", "+%s", "+%s"),
         Triple("%s / %s", "%s / %s", "%s / %s"),
         Triple(" · 赠送 %s", " · Bonus %s", " · ボーナス %s"),
         Triple("+ 赠送 %s", "+ Bonus %s", "+ ボーナス %s"),
