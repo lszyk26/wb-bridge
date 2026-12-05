@@ -63,3 +63,23 @@ internal fun dayLabel(key: String): String {
         else -> key.substring(5)
     }
 }
+
+/** 账号状态的中文 key；界面和详情页共用一份判断，别两处各写一套。 */
+internal fun accountStatusKey(account: com.wbbridge.app.account.Account): String = when {
+    account.expired -> "已过期"
+    account.restricted || account.health == "restricted" -> "受限"
+    account.health == "auth" -> "登录失效"
+    account.health == "credit" -> "积分不足"
+    // 「可用」只认真打通过一次对话；只拉过账单不算。
+    account.health == "ok" -> "可用"
+    else -> "未验证"
+}
+
+internal fun expiryText(account: com.wbbridge.app.account.Account): String = when {
+    account.expiresAtMillis == 0L -> I18n.t("有效期未知")
+    account.expired -> I18n.t("已过期")
+    else -> {
+        val days = (account.expiresAtMillis - System.currentTimeMillis()) / 86_400_000L
+        if (days >= 1) I18n.t("%d 天后过期", days) else I18n.t("今天过期")
+    }
+}

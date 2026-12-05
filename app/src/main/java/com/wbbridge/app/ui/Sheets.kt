@@ -2,19 +2,29 @@
 
 package com.wbbridge.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wbbridge.app.account.Account
 import com.wbbridge.app.account.Region
 import com.wbbridge.app.server.CallRecord
 import kotlinx.coroutines.launch
@@ -309,4 +319,224 @@ fun DeleteDialog(account: com.wbbridge.app.account.Account, onCancel: () -> Unit
         },
         dismissButton = { TextButton(onClick = onCancel) { Text(tr("取消")) } },
     )
+}
+
+// ------------------------------------------------------------------ //
+// 账号详情
+// ------------------------------------------------------------------ //
+
+/**
+ * 长按账号弹出的详情。
+ *
+ * 列表卡片只留一眼能看完的：名字、分区、状态、余额。
+ * 完整 token、UID、套餐、重置时间这些不常看又占地方的，全放到这里。
+ */
+@Composable
+fun AccountDetailSheet(
+    account: Account,
+    active: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    var revealToken by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        account.label.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        account.label,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        tr(if (account.region == Region.GLOBAL) "国际版 · %s" else "国内版 · %s", account.domain.ifBlank { "—" }),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (active) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            tr("当前"),
+                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            // 余额块：数字 + 进度条，和卡片上一致，但这里给出总量和重置日期。
+            if (account.creditKnown) {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                formatCreditBalance(account.creditRemain),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                            )
+                            Text(
+                                " / ${formatCreditBalance(account.creditTotal)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                tr("本期余额"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val ratio = if (account.creditTotal > 0.0)
+                            (account.creditRemain / account.creditTotal).toFloat().coerceIn(0f, 1f) else 0f
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        if (account.creditBonus > 0.0 || account.creditResetAt > 0L) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                buildString {
+                                    if (account.creditBonus > 0.0) {
+                                        append(tr("赠送 %s", formatCreditBalance(account.creditBonus)))
+                                    }
+                                    if (account.creditResetAt > 0L) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(tr("%s 重置", formatResetDate(account.creditResetAt)))
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(6.dp))
+            RecordRow(tr("状态"), tr(accountStatusKey(account)))
+            RecordRow(tr("套餐"), account.plan.ifBlank { tr("未知") })
+            RecordRow(tr("账号年龄"), if (account.ageDays >= 0) tr("%d 天", account.ageDays) else tr("未知"))
+            RecordRow(tr("有效期"), expiryText(account))
+            RecordRow(tr("UID"), account.uid.ifBlank { "—" })
+            if (account.enterpriseId?.isNotEmpty() == true) {
+                RecordRow(tr("企业 ID"), account.enterpriseId)
+            }
+            RecordRow(tr("来源"), if (account.source == "oauth") tr("授权登录") else tr("导入"))
+            if (account.probedAt > 0L) RecordRow(tr("上次验证"), formatFullTime(account.probedAt))
+            if (account.creditAt > 0L) RecordRow(tr("余额更新"), formatFullTime(account.creditAt))
+
+            Spacer(Modifier.height(10.dp))
+            // token 默认打码：截图分享时不会连凭证一起泄露。
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tr("访问令牌"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = { revealToken = !revealToken },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(tr(if (revealToken) "隐藏" else "显示"))
+                        }
+                        TextButton(
+                            onClick = {
+                                val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                    as android.content.ClipboardManager
+                                manager.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("token", account.accessToken),
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(tr("复制"))
+                        }
+                    }
+                    Text(
+                        if (revealToken) account.accessToken else maskedToken(account.accessToken),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDelete,
+                    shape = MaterialTheme.shapes.large,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.weight(1f).height(50.dp),
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("删除"))
+                }
+                Button(
+                    onClick = onSelect,
+                    enabled = !active,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.weight(1f).height(50.dp),
+                ) {
+                    Text(tr(if (active) "当前使用中" else "切换到该账号"))
+                }
+            }
+        }
+    }
+}
+
+/** 只留头尾，中间用省略号：`eyJhbGciOi…9fQ2w`。 */
+private fun maskedToken(token: String): String {
+    if (token.length <= 24) return "•".repeat(token.length.coerceAtMost(32))
+    return token.take(12) + "…" + token.takeLast(8)
 }

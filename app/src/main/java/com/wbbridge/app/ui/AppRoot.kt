@@ -33,10 +33,14 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -50,7 +54,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -58,16 +61,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -188,25 +200,20 @@ fun AppRoot(state: AppState) {
         },
         bottomBar = {
             if (!state.showSettings) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    NavigationBarItem(
-                        selected = state.tab == 0,
-                        onClick = { state.tab = 0 },
-                        icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                        label = { Text(tr("账号")) },
-                    )
-                    NavigationBarItem(
-                        selected = state.tab == 1,
-                        onClick = { state.tab = 1 },
-                        icon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
-                        label = { Text(tr("接口")) },
-                    )
-                    NavigationBarItem(
-                        selected = state.tab == 2,
-                        onClick = { state.tab = 2 },
-                        icon = { Icon(Icons.Rounded.History, contentDescription = null) },
-                        label = { Text(tr("记录")) },
-                    )
+                // 自己画底栏：Material3 的 NavigationBarItem 指示器几乎看不出来，
+                // 这里做成「点下去颜色从中间往左右铺开」。
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .navigationBarsPadding()
+                            .height(72.dp)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BottomTab(0, Icons.Rounded.Person, tr("账号"), state.tab) { state.tab = it }
+                        BottomTab(1, Icons.Rounded.Dns, tr("接口"), state.tab) { state.tab = it }
+                        BottomTab(2, Icons.Rounded.History, tr("记录"), state.tab) { state.tab = it }
+                    }
                 }
             }
         },
@@ -296,6 +303,92 @@ private fun Tabs(state: AppState) {
     }
 }
 
+/**
+ * 底栏的一个按钮。
+ *
+ * 选中时不是整块变色，而是一枚圆角药丸从中心向左右展开（宽度 0 → 64dp），
+ * 图标和文字的颜色随后跟上；切换 Tab 时旧的那枚同时反向收起。
+ */
+@Composable
+private fun RowScope.BottomTab(
+    index: Int,
+    icon: ImageVector,
+    label: String,
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val selected = selectedTab == index
+    val progress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 400, easing = LinearOutSlowInEasing),
+        label = "tabPill",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 280, easing = LinearOutSlowInEasing),
+        label = "tabColor",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 800f),
+        label = "tabPress",
+    )
+    val pill = MaterialTheme.colorScheme.primaryContainer
+
+    Box(
+        Modifier.weight(1f)
+            .fillMaxHeight()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = { onSelect(index) },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+        ) {
+            // 药丸和图标同一个 Box，药丸从中心往两边长，图标始终居中不动。
+            Box(
+                Modifier.size(width = 64.dp, height = 32.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    if (progress <= 0.001f) return@Canvas
+                    val full = size.width * progress
+                    drawRoundRect(
+                        color = pill,
+                        topLeft = Offset((size.width - full) / 2f, 0f),
+                        size = Size(full, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                    )
+                }
+                Icon(
+                    icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ //
 // 账号
 // ------------------------------------------------------------------ //
@@ -303,20 +396,34 @@ private fun Tabs(state: AppState) {
 @Composable
 private fun AccountsTab(state: AppState) {
     var filter by remember { mutableStateOf(0) }
-    val accounts = when (filter) {
-        1 -> state.accounts.filter { it.region == Region.CN }
-        2 -> state.accounts.filter { it.region == Region.GLOBAL }
-        else -> state.accounts
+    var detail by remember { mutableStateOf<Account?>(null) }
+    val all = state.accounts
+    val visible = when (filter) {
+        1 -> all.filter { it.region == Region.CN }
+        2 -> all.filter { it.region == Region.GLOBAL }
+        else -> all
     }
 
+    val listState = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
+    // pointerInput 只在 id 变化时重启，所以顺序要从最新的这份读，不能捕获旧列表。
+    val currentVisible by rememberUpdatedState(visible)
+    // 拖动状态记的是账号 id 而不是下标：中途换位置时下标会变，id 不会。
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var dragged by remember { mutableStateOf(false) }
+    // 长按/拖动结束后，clickable 还会补一次 onClick；记个时间点把它挡掉。
+    var lastGrabAt by remember { mutableLongStateOf(0L) }
+
     LazyColumn(
-        Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { ConnectionBar(state) }
+        item(key = "conn") { ConnectionBar(state) }
 
-        item {
+        item(key = "filter") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(tr("全部")) })
                 FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(tr("国内版")) })
@@ -324,7 +431,7 @@ private fun AccountsTab(state: AppState) {
             }
         }
 
-        item {
+        item(key = "title") {
             Row(
                 Modifier.fillMaxWidth().padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -332,7 +439,7 @@ private fun AccountsTab(state: AppState) {
                 Text(tr("账号"), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    state.accounts.size.toString(),
+                    all.size.toString(),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -348,28 +455,111 @@ private fun AccountsTab(state: AppState) {
                     Text(tr("授权登录"))
                 }
             }
-        }
-
-        if (accounts.isEmpty()) {
-            item(key = "empty") {
-                EmptyAccountsCard(filtered = filter != 0 && state.accounts.isNotEmpty())
-                    .let { }
-            }
-        } else {
-            itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
-                AccountCard(
-                    account = account,
-                    active = state.active?.id == account.id,
-                    onSelect = { state.select(account) },
-                    onDelete = { state.pendingDelete = account },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(260, easing = LinearOutSlowInEasing),
-                        placementSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                        fadeOutSpec = tween(200, easing = FastOutLinearInEasing),
-                    ),
+            if (all.isNotEmpty()) {
+                Text(
+                    tr("长按可查看详情，长按后上下拖动可以排序。"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                 )
             }
         }
+
+        if (visible.isEmpty()) {
+            item(key = "empty") {
+                EmptyAccountsCard(filtered = filter != 0 && all.isNotEmpty())
+            }
+        } else {
+            itemsIndexed(visible, key = { _, account -> account.id }) { index, account ->
+                val dragging = dragId == account.id
+                AccountCard(
+                    account = account,
+                    active = state.active?.id == account.id,
+                    dragging = dragging,
+                    onClick = {
+                        if (System.currentTimeMillis() - lastGrabAt > 350L) state.select(account)
+                    },
+                    modifier = Modifier
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (dragging) dragOffset else 0f
+                            val scale = if (dragging) 1.02f else 1f
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        // 拖动中的卡片不能参与位置动画，否则 translationY 和它打架、看着发抖。
+                        .then(
+                            if (dragging) Modifier else Modifier.animateItem(
+                                fadeInSpec = tween(260, easing = LinearOutSlowInEasing),
+                                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                fadeOutSpec = tween(200, easing = FastOutLinearInEasing),
+                            ),
+                        )
+                        .pointerInput(account.id) {
+                            val gap = 10.dp.toPx()
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dragId = account.id
+                                    dragOffset = 0f
+                                    dragged = false
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    val id = dragId ?: return@detectDragGesturesAfterLongPress
+                                    dragOffset += amount.y
+                                    if (kotlin.math.abs(dragOffset) > 10f) dragged = true
+                                    // 这张卡片当前画在哪儿 + 拖动位移 = 手指中心线。
+                                    // 只挪一格：跨过相邻卡片就交换，然后扣掉一格位移，手感连续。
+                                    val self = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == id } ?: return@detectDragGesturesAfterLongPress
+                                    val step = self.size + gap
+                                    if (dragOffset > step * 0.55f) {
+                                        if (state.moveAccountStep(currentVisible, id, 1)) dragOffset -= step
+                                    } else if (dragOffset < -step * 0.55f) {
+                                        if (state.moveAccountStep(currentVisible, id, -1)) dragOffset += step
+                                    }
+                                    // 手指越界时不再累积，免得松手前甩出去一大截。
+                                    if (kotlin.math.abs(dragOffset) > step * 1.6f) {
+                                        dragOffset = step * 1.6f * (if (dragOffset > 0) 1 else -1)
+                                    }
+                                },
+                                onDragEnd = {
+                                    val id = dragId
+                                    lastGrabAt = System.currentTimeMillis()
+                                    // 按住没动就是「长按」：弹详情。
+                                    if (!dragged && id != null) detail = state.accounts.firstOrNull { it.id == id }
+                                    dragId = null
+                                    dragOffset = 0f
+                                    dragged = false
+                                },
+                                onDragCancel = {
+                                    lastGrabAt = System.currentTimeMillis()
+                                    dragId = null
+                                    dragOffset = 0f
+                                    dragged = false
+                                },
+                            )
+                        },
+                )
+            }
+        }
+    }
+
+    detail?.let { account ->
+        AccountDetailSheet(
+            account = state.accounts.firstOrNull { it.id == account.id } ?: account,
+            active = state.active?.id == account.id,
+            onSelect = {
+                state.select(account)
+                detail = null
+            },
+            onDelete = {
+                detail = null
+                state.pendingDelete = account
+            },
+            onDismiss = { detail = null },
+        )
     }
 }
 
@@ -460,12 +650,17 @@ private fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier
 private fun AccountCard(
     account: Account,
     active: Boolean,
-    onSelect: () -> Unit,
-    onDelete: () -> Unit,
+    dragging: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    // 拖动时整张卡片抬起来一点，阴影加深，手指下那张和别的不一样。
+    val elevation by animateDpAsState(
+        targetValue = if (dragging) 8.dp else 1.dp,
+        animationSpec = tween(180, easing = LinearOutSlowInEasing),
+        label = "dragElevation",
+    )
 
     val borderColor by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -495,11 +690,11 @@ private fun AccountCard(
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
-                onClick = onSelect,
+                onClick = onClick,
             ),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
         border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null,
     ) {
         Row(
@@ -585,25 +780,6 @@ private fun AccountCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp).scale(checkScale).alpha(checkAlpha),
             )
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = tr("更多"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(tr("删除")) },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                    )
-                }
-            }
         }
     }
 }
@@ -696,14 +872,14 @@ private fun AgeChip(account: Account) {
 }
 
 @Composable
-private fun statusOf(account: Account): Pair<String, Color> = when {
-    account.expired -> I18n.t("已过期") to MaterialTheme.colorScheme.error
-    account.restricted || account.health == "restricted" -> I18n.t("受限") to MaterialTheme.colorScheme.error
-    account.health == "auth" -> I18n.t("登录失效") to MaterialTheme.colorScheme.error
-    account.health == "credit" -> I18n.t("积分不足") to MaterialTheme.colorScheme.error
-    // 「可用」只认真打通过一次对话；只拉过账单不算。
-    account.health == "ok" -> I18n.t("可用") to MaterialTheme.colorScheme.primary
-    else -> I18n.t("未验证") to MaterialTheme.colorScheme.onSurfaceVariant
+private fun statusOf(account: Account): Pair<String, Color> {
+    val key = accountStatusKey(account)
+    val color = when (key) {
+        "可用" -> MaterialTheme.colorScheme.primary
+        "未验证" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.error
+    }
+    return tr(key) to color
 }
 
 // ------------------------------------------------------------------ //
@@ -1170,11 +1346,4 @@ private fun SettingRow(
     )
 }
 
-private fun expiryText(account: Account): String = when {
-    account.expiresAtMillis == 0L -> I18n.t("有效期未知")
-    account.expired -> I18n.t("已过期")
-    else -> {
-        val days = (account.expiresAtMillis - System.currentTimeMillis()) / 86_400_000L
-        if (days >= 1) I18n.t("%d 天后过期", days) else I18n.t("今天过期")
-    }
-}
+

@@ -53,6 +53,22 @@ class AccountStore(context: Context) {
         return Report(added, updated)
     }
 
+    /**
+     * 按给定的 id 顺序重排。界面里长按拖动就是这么落盘的：
+     * 只认传进来的顺序，没提到的（比如按分区过滤时另一个区的）保持原样排在后面。
+     */
+    fun reorder(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        val rank = HashMap<String, Int>(orderedIds.size)
+        orderedIds.forEachIndexed { index, id -> rank[id] = index }
+        Region.entries.forEach { region ->
+            val current = read(region)
+            if (current.isEmpty()) return@forEach
+            val sorted = current.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+            if (sorted != current) write(region, sorted)
+        }
+    }
+
     /** 原地更新一个账号（补 since / health 时用）。 */
     fun update(account: Account) {
         val current = read(account.region).toMutableList()

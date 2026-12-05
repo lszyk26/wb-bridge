@@ -358,6 +358,26 @@ class AppState(private val context: Context) {
         note = I18n.t("已切换到 %s", account.label)
     }
 
+    /**
+     * 拖动排序：把 [id] 往前/往后挪一格。
+     *
+     * 按 id 找位置而不是按界面下标：拖动过程中列表已经变了，下标会失效。
+     * 挪完立刻落盘，松手时不用再保存一次。
+     */
+    fun moveAccountStep(visible: List<Account>, id: String, delta: Int): Boolean {
+        val shown = visible.map { it.id }
+        val from = shown.indexOf(id)
+        val to = from + delta
+        if (from < 0 || to !in shown.indices) return false
+        shown.toMutableList().let { ids ->
+            ids.add(to, ids.removeAt(from))
+            // 过滤视图里只排这一组，其余账号排在后面保持原样。
+            store.reorder(ids + store.all().map { it.id }.filterNot { other -> other in ids })
+        }
+        refresh()
+        return true
+    }
+
     fun delete(account: Account) {
         store.delete(account)
         refresh()
