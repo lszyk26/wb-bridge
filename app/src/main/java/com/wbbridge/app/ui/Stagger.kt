@@ -37,7 +37,7 @@ fun StaggerIn(
             shown = true
         }
     }
-    val alpha by animateFloatAsState(
+    val fade by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(300),
         label = "staggerAlpha",
@@ -49,7 +49,7 @@ fun StaggerIn(
     )
     Box(
         modifier.fillMaxWidth().graphicsLayer {
-            this.alpha = alpha
+            this.alpha = fade
             translationY = rise.toPx()
         },
     ) {

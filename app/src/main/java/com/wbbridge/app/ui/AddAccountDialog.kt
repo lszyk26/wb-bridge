@@ -76,7 +76,7 @@ fun AddAccountDialog(state: AppState, onDismiss: () -> Unit) {
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "addScale",
     )
-    val alpha by animateFloatAsState(
+    val panelAlpha by animateFloatAsState(
         targetValue = if (closing) 0f else if (shown) 1f else 0f,
         animationSpec = tween(if (closing) 130 else 200),
         label = "addAlpha",
@@ -98,7 +98,7 @@ fun AddAccountDialog(state: AppState, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    this.alpha = alpha
+                    this.alpha = panelAlpha
                 },
             ) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
