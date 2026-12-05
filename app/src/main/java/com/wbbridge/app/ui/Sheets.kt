@@ -2,6 +2,12 @@
 
 package com.wbbridge.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +53,7 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp).padding(bottom = 32.dp).imePadding(),
         ) {
-            Text(tr("导入账号"), style = MaterialTheme.typography.headlineSmall)
+            Text(tr("JSON 导入"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(6.dp))
             Text(
                 tr("粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。"),
@@ -69,9 +75,19 @@ fun ImportSheet(state: AppState, onPickFile: () -> Unit, onDismiss: () -> Unit) 
                 placeholder = { Text("{ … }", fontFamily = FontFamily.Monospace) },
             )
 
-            state.importError?.let { message ->
-                Spacer(Modifier.height(6.dp))
-                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            AnimatedVisibility(
+                visible = state.importError != null,
+                enter = fadeIn(tween(160)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+            ) {
+                Column {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        state.importError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))

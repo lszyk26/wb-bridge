@@ -102,6 +102,7 @@ import com.wbbridge.app.server.CallLog
 import com.wbbridge.app.server.CallRecord
 import com.wbbridge.app.server.SERVER_BASE_URL
 import com.wbbridge.app.server.ServerStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 
@@ -112,7 +113,8 @@ fun AppRoot(state: AppState) {
     val activity = context as? Activity
     val backScope = rememberCoroutineScope()
     var lastBackAt by remember { mutableLongStateOf(0L) }
-    val overlayOpen = state.importOpen || state.loginOpen || state.report != null || state.pendingDelete != null
+    val overlayOpen = state.addOpen || state.importOpen || state.loginOpen ||
+        state.report != null || state.pendingDelete != null
     // 协程里不能调 @Composable，先把文案取出来。
     val exitHint = tr("再按一次退出")
 
@@ -232,9 +234,9 @@ fun AppRoot(state: AppState) {
                 exit = scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.8f) + fadeOut(tween(140)),
             ) {
                 ExtendedFloatingActionButton(
-                    onClick = { state.openImport() },
+                    onClick = { state.openAdd() },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(tr("导入")) },
+                    text = { Text(tr("添加账号")) },
                 )
             }
         },
@@ -260,6 +262,10 @@ fun AppRoot(state: AppState) {
                 }
             }
         }
+    }
+
+    if (state.addOpen) {
+        AddAccountDialog(state = state, onDismiss = { state.addOpen = false })
     }
 
     if (state.importOpen) {
@@ -359,6 +365,13 @@ private fun RowScope.BottomTab(
     )
     val pill = MaterialTheme.colorScheme.primaryContainer
 
+    // 切到这一格时图标弹一下：spring 会过冲，比线性放大更像「按下去有回弹」。
+    val selectPop by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
+        label = "tabSelectPop",
+    )
+
     Box(
         Modifier.weight(1f)
             .fillMaxHeight()
@@ -400,7 +413,7 @@ private fun RowScope.BottomTab(
                     modifier = Modifier
                         .size(23.dp)
                         .graphicsLayer {
-                            val s = 1f + 0.12f * pop
+                            val s = 1f + 0.12f * pop + 0.10f * selectPop
                             scaleX = s
                             scaleY = s
                         },
@@ -479,8 +492,14 @@ private fun AccountsTab(state: AppState) {
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = { state.openLogin() }) {
-                    Text(tr("授权登录"))
+                Spacer(Modifier.width(2.dp))
+                FilledTonalButton(
+                    onClick = { state.openAdd() },
+                    contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(tr("添加"), style = MaterialTheme.typography.labelLarge)
                 }
             }
             if (all.isNotEmpty()) {
@@ -504,6 +523,7 @@ private fun AccountsTab(state: AppState) {
                     account = account,
                     active = state.active?.id == account.id,
                     dragging = dragging,
+                    enterIndex = index,
                     onClick = {
                         if (System.currentTimeMillis() - lastGrabAt > 350L) state.select(account)
                     },
@@ -652,26 +672,66 @@ private fun ConnectionBar(state: AppState) {
 
 @Composable
 private fun EmptyAccountsCard(filtered: Boolean) {
+    // 空状态不是「死」的：卡片浮上来，图标慢慢上下飘，让人知道这里还能操作。
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val appear by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(300),
+        label = "emptyAlpha",
+    )
+    val rise by animateDpAsState(
+        targetValue = if (shown) 0.dp else 18.dp,
+        animationSpec = tween(380, easing = LinearOutSlowInEasing),
+        label = "emptyRise",
+    )
+    val float = rememberInfiniteTransition(label = "emptyFloat")
+    val dy by float.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2300, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "emptyDy",
+    )
+
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = rise)
+            .graphicsLayer { alpha = appear },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                Icons.Rounded.Person,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.size(64.dp).offset(y = dy.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)),
+                )
+                Icon(
+                    Icons.Rounded.Person,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             Text(tr(if (filtered) "这个版本没有账号" else "还没有账号"), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                tr(if (filtered) "切回「全部」看看。" else "点右下角导入 JSON，或从上方授权登录。"),
+                tr(
+                    if (filtered) "切回「全部」看看。"
+                    else "点下方「添加账号」，选授权登录或粘贴 JSON。"
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -699,12 +759,39 @@ private fun AccountCard(
     account: Account,
     active: Boolean,
     dragging: Boolean,
+    enterIndex: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     // 状态色条、状态文字、头像三处共用同一份判断。
     val status = statusOf(account)
+
+    // 首屏按顺序一张张浮上来（前 7 张错开 42ms，再往后直接显示）。
+    // 列表滚动时新出现的卡片也会淡进来，但不会拖慢手势。
+    var entered by remember(account.id) { mutableStateOf(enterIndex >= 7) }
+    LaunchedEffect(account.id) {
+        if (enterIndex < 7) {
+            delay(enterIndex * 42L)
+            entered = true
+        }
+    }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(300, easing = LinearOutSlowInEasing),
+        label = "cardEnterAlpha",
+    )
+    val enterRise by animateDpAsState(
+        targetValue = if (entered) 0.dp else 18.dp,
+        animationSpec = tween(380, easing = LinearOutSlowInEasing),
+        label = "cardEnterRise",
+    )
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = tween(380, easing = LinearOutSlowInEasing),
+        label = "cardEnterScale",
+    )
+
     // 拖动时整张卡片抬起来一点，阴影加深，手指下那张和别的不一样。
     val elevation by animateDpAsState(
         targetValue = if (dragging) 8.dp else 1.dp,
@@ -735,6 +822,12 @@ private fun AccountCard(
 
     Card(
         modifier = modifier.fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterAlpha
+                translationY = enterRise.toPx()
+                scaleX = enterScale
+                scaleY = enterScale
+            }
             .pressScale(interaction)
             .clip(MaterialTheme.shapes.large)
             .clickable(

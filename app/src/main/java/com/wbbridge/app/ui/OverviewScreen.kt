@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -19,16 +21,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -85,46 +90,59 @@ fun OverviewScreen(state: AppState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "hero") {
-            EndpointHero(
-                state = state,
-                onEnable = enableServer,
-                onDisable = state::stopServer,
-            )
+            StaggerIn(index = 0) {
+                EndpointHero(
+                    state = state,
+                    onEnable = enableServer,
+                    onDisable = state::stopServer,
+                )
+            }
         }
 
         item(key = "metrics") {
-            MetricsRow(
-                accounts = accounts,
-                todayRecords = todayRecords,
-                active = active,
-            )
+            StaggerIn(index = 1) {
+                MetricsRow(
+                    accounts = accounts,
+                    todayRecords = todayRecords,
+                    active = active,
+                )
+            }
         }
 
         item(key = "health") {
-            HealthCard(accounts = accounts, onOpen = { state.tab = 1 })
+            StaggerIn(index = 2) {
+                HealthCard(accounts = accounts, onOpen = { state.tab = 1 })
+            }
         }
 
+        val shift = if (active != null) 1 else 0
         if (active != null) {
             item(key = "active") {
-                ActiveAccountCard(account = active, onOpen = { state.tab = 1 })
+                StaggerIn(index = 3) {
+                    ActiveAccountCard(account = active, onOpen = { state.tab = 1 })
+                }
             }
         }
 
         item(key = "trend") {
-            TrendCard(week = week, onOpen = { state.tab = 4 })
+            StaggerIn(index = 3 + shift) {
+                TrendCard(week = week, onOpen = { state.tab = 4 })
+            }
         }
 
         item(key = "actions") {
-            QuickActions(
-                onImport = { state.openImport() },
-                onLogin = { state.openLogin() },
-                onTasks = {
-                    // 只跳转不直接执行：批量默认开着，从概览页误触会把全部账号跑一遍。
-                    state.tab = 2
-                },
-                onRefresh = { state.refreshNow() },
-                taskRunning = state.taskRunning,
-            )
+            StaggerIn(index = 4 + shift) {
+                QuickActions(
+                    onAdd = { state.openAdd() },
+                    onTasks = {
+                        // 只跳转不直接执行：批量默认开着，从概览页误触会把全部账号跑一遍。
+                        state.tab = 2
+                    },
+                    onRecords = { state.tab = 4 },
+                    onRefresh = { state.refreshNow() },
+                    taskRunning = state.taskRunning,
+                )
+            }
         }
     }
 }
@@ -308,13 +326,23 @@ private fun MetricTile(
         modifier = modifier,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
-            Text(
-                value,
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 数字变了就上下翻一格：刷新时能看出「这里刚更新过」。
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    (slideInVertically(tween(260, easing = LinearOutSlowInEasing)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                        (slideOutVertically(tween(180, easing = FastOutLinearInEasing)) { -it / 2 } + fadeOut(tween(140)))
+                },
+                label = "metricValue",
+            ) { shown ->
+                Text(
+                    shown,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                    color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 label,
@@ -546,20 +574,20 @@ private fun TrendCard(week: List<DayBucket>, onOpen: () -> Unit) {
 
 @Composable
 private fun QuickActions(
-    onImport: () -> Unit,
-    onLogin: () -> Unit,
+    onAdd: () -> Unit,
     onTasks: () -> Unit,
+    onRecords: () -> Unit,
     onRefresh: () -> Unit,
     taskRunning: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionTile(Icons.Rounded.Add, tr("导入"), Modifier.weight(1f), onImport)
-            ActionTile(Icons.Rounded.Login, tr("授权登录"), Modifier.weight(1f), onLogin)
+            ActionTile(Icons.Rounded.PersonAdd, tr("添加账号"), Modifier.weight(1f), onAdd)
+            ActionTile(Icons.Rounded.Bolt, tr("一键任务"), Modifier.weight(1f), onTasks, busy = taskRunning)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionTile(Icons.Rounded.Bolt, tr("一键任务"), Modifier.weight(1f), onTasks, busy = taskRunning)
             ActionTile(Icons.Rounded.Refresh, tr("刷新全部"), Modifier.weight(1f), onRefresh)
+            ActionTile(Icons.Rounded.History, tr("任务记录"), Modifier.weight(1f), onRecords)
         }
     }
 }

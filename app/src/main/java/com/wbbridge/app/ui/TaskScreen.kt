@@ -102,7 +102,10 @@ fun TaskScreen(state: AppState) {
             }
             item(key = "results") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.taskResults.forEach { row -> ResultRow(row) }
+                    // 每跑完一个账号冒一行，前几行错开淡入；后面直接出现，不拖慢批量结果。
+                    state.taskResults.forEachIndexed { index, row ->
+                        StaggerIn(index = index, maxStaggered = 4) { ResultRow(row) }
+                    }
                 }
             }
         }

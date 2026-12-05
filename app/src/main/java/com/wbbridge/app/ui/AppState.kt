@@ -48,6 +48,9 @@ class AppState(private val context: Context) {
     var tab by mutableStateOf(0)
     var showSettings by mutableStateOf(false)
 
+    /** 添加账号入口：先让用户选「授权登录」还是「JSON 导入」。 */
+    var addOpen by mutableStateOf(false)
+
     var importOpen by mutableStateOf(false)
     var draft by mutableStateOf("")
     var importError by mutableStateOf<String?>(null)
@@ -334,6 +337,26 @@ class AppState(private val context: Context) {
     /** 可能在 IO 线程被调用；Compose 的状态写入是线程安全的，界面会自己重组。 */
     private fun appendTaskLog(line: String) {
         taskLog = (taskLog + line).takeLast(60)
+    }
+
+    fun openAdd() {
+        addOpen = true
+    }
+
+    /**
+     * 选择「JSON 导入」。
+     *
+     * 先把选择弹窗收掉再开粘贴页：两个 Dialog 同时挂在前台会互相遮，
+     * 返回键也会先关错的那一个。
+     */
+    fun addByImport() {
+        addOpen = false
+        openImport()
+    }
+
+    fun addByLogin() {
+        addOpen = false
+        openLogin()
     }
 
     fun openImport() {

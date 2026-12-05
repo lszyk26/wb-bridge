@@ -305,6 +305,16 @@ object I18n {
             "クライアントに上のエンドポイントと API キーを入力してください。サービスはフォアグラウンドで動作し、通知が常駐します。システムに終了される場合は、バッテリー設定でバックグラウンド実行を許可してください。"),
 
         // 导入 / 登录 / 详情
+        Triple("添加账号", "Add account", "アカウントを追加"),
+        Triple("添加", "Add", "追加"),
+        Triple("选一种方式把账号接进来。", "Pick how you want to add it.", "追加方法を選んでください。"),
+        Triple("授权账号", "Sign in", "アカウント認証"),
+        Triple("JSON 导入", "Import JSON", "JSON インポート"),
+        Triple("粘贴一段 JSON，或从文件里读。", "Paste JSON, or read it from a file.", "JSON を貼り付けるか、ファイルから読み込みます。"),
+        Triple("点下方「添加账号」，选授权登录或粘贴 JSON。",
+            "Tap “Add account” below, then sign in or paste JSON.",
+            "下の「アカウントを追加」から、認証または JSON の貼り付けを選んでください。"),
+        Triple("任务记录", "Task history", "タスク履歴"),
         Triple("导入账号", "Import accounts", "アカウントをインポート"),
         Triple("粘贴 JSON 或从文件读取。不用改格式：任意层级、任意字段名，只要能找到 token 就能导入。",
             "Paste JSON or read a file. No format required: any nesting and any field name works as long as a token can be found.",
