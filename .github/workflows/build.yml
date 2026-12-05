@@ -1,1 +1,222 @@
-6��
+name: build
+
+# 私密仓库阶段也用 Actions 构建：本机没有 Android SDK 也能随时拿到 APK。
+# 构建失败时把编译错误摘出来开成 issue：Actions 的日志下载要过 Azure 签名，
+# 命令行取不到原文，issue 正文是唯一能直接读到的地方。
+# 构建结束后无论成败都发一封邮件（固定收件人），所以推送完不用等在这里。
+#
+# 产物两处落地：
+#   https://dl.0lt.top/wb-bridge.apk（自建站，国内相对稳定；地址固定，
+#     但下载后的文件名由 version.txt 决定，是 wb-bridge-<version>.apk）
+#   https://github.com/<owner>/<repo>/releases/download/dev/wb-bridge-debug.apk（备用）
+#
+# 签名用仓库里的 dev-keystore.p12。CI 的 runner 是一次性的，默认 debug 签名
+# 每次构建都不同，会导致新包装不上旧包；固定密钥之后就能一直覆盖安装。
+
+on:
+  push:
+    branches: [main]
+    # 只改文档不重新打包，省一轮构建
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'NOTICE'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Publish failure log
+        if: steps.build.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '```'
+            { grep -E '^e: |What went wrong|Execution failed for task|^Caused by: |^FAILURE: ' build.log || true; } | tail -n 100
+            echo '```'
+            echo
+            echo '<details><summary>raw tail</summary>'
+            echo
+            echo '```'
+            tail -n 20 build.log
+            echo '```'
+            echo '</details>'
+          } > failure.md
+          gh issue create --title "[ci] build failure ${GITHUB_RUN_ID}" --body-file failure.md > issue_url.txt 2>/dev/null || true
+
+      - name: Fail job when the build failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1
+
+      # 签名指纹打到日志里：装机报「签名不一致」时先对一下这里。
+      - name: Report signing certificate
+        if: steps.build.outcome == 'success'
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          apksigner verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+
+      - name: Rename APK
+        if: steps.build.outcome == 'success'
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          SHA=$(git rev-parse --short HEAD)
+          cp app/build/outputs/apk/debug/app-debug.apk \
+             "app/build/outputs/apk/debug/wb-bridge-${VERSION}-${SHA}.apk"
+
+      - name: Upload debug APK
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wb-bridge-debug
+          path: app/build/outputs/apk/debug/wb-bridge-*.apk
+          if-no-files-found: error
+
+      # 固定 asset 名，链接永远不变：
+      # https://github.com/<owner>/<repo>/releases/download/dev/wb-bridge-debug.apk
+      # 同时挂一份带版本号的，方便在 Release 页面直接认出是哪个版本。
+      - name: Publish rolling release
+        if: steps.build.outcome == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          SHA=$(git rev-parse --short HEAD)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/debug/app-debug.apk wb-bridge-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "wb-bridge-${VERSION}.apk"
+          gh release view dev >/dev/null 2>&1 || \
+            gh release create dev --title "Development build" --prerelease \
+              --notes "Rolling test build, overwritten on every push to main."
+          gh release upload dev wb-bridge-debug.apk "wb-bridge-${VERSION}.apk" --clobber
+          # 带版本号的资产只留最近 3 个，固定名 wb-bridge-debug.apk 永远保留
+          gh release view dev --json assets -q '.assets[].name' \
+            | grep -E '^wb-bridge-[0-9][0-9A-Za-z.-]*\.apk$' | sort -V | head -n -3 \
+            | while read -r old; do gh release delete-asset dev "$old" -y >/dev/null 2>&1 || true; done
+          gh release edit dev \
+            --title "Development build" \
+            --notes "Latest build: ${VERSION} (${VCODE}) · ${SHA} · $(date -u '+%Y-%m-%d %H:%M UTC') · fixed dev signing key"
+
+      # 同步到自建下载站。GitHub Release 在国内会越下越慢（几 MB 掉到几 KB），
+      # 这里给一个固定地址：https://dl.0lt.top/wb-bridge.apk
+      # 用 wbdep 专用密钥（仓库 secret DEPLOY_SSH_KEY），只能写 /var/www/wb-dl。
+      # 固定名和带版本名的文件都传：前者地址不变，后者给 nginx 读文件名用。
+      - name: Publish to download server
+        id: deploy
+        if: steps.build.outcome == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DL_HOST: 186.241.74.146
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          SHA=$(git rev-parse --short HEAD)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DL_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          scp -q -i ~/.ssh/id_ed25519 "$APK" "wbdep@$DL_HOST:/var/www/wb-dl/wb-bridge.apk.new"
+          scp -q -i ~/.ssh/id_ed25519 "$APK" "wbdep@$DL_HOST:/var/www/wb-dl/wb-bridge-${VERSION}.apk.new"
+          printf '%s (%s) · %s · %s UTC\n' "$VERSION" "$VCODE" "$SHA" "$(date -u '+%Y-%m-%d %H:%M')" > version.txt
+          scp -q -i ~/.ssh/id_ed25519 version.txt "wbdep@$DL_HOST:/var/www/wb-dl/version.txt.new"
+
+          # 先传 .new 再原子改名，下载中的请求不会拿到半个文件；旧版本留 5 个
+          ssh -i ~/.ssh/id_ed25519 "wbdep@$DL_HOST" \
+            "cd /var/www/wb-dl && mv -f wb-bridge.apk.new wb-bridge.apk && mv -f wb-bridge-${VERSION}.apk.new wb-bridge-${VERSION}.apk && mv -f version.txt.new version.txt && ls -t wb-bridge-*.apk | tail -n +6 | xargs -r rm -f"
+
+      # 固定地址的落盘文件名由 nginx 读 version.txt 决定（Content-Disposition）。
+      # 这里回验一次：以后谁把 nginx 配置改回静态名字，构建日志里会有 warning。
+      - name: Verify download filename
+        if: steps.deploy.outcome == 'success'
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          HDR=$(curl -fsSI --retry 3 --retry-delay 2 --max-time 20 \
+                  "https://dl.0lt.top/wb-bridge.apk?verify=${GITHUB_RUN_ID}" \
+                | tr -d '\r' | grep -i '^content-disposition:' || true)
+          echo "$HDR"
+          if printf '%s' "$HDR" | grep -q "wb-bridge-${VERSION}.apk"; then
+            echo "::notice::固定地址下载后保存为 wb-bridge-${VERSION}.apk"
+          else
+            echo "::warning::固定地址没带上版本号文件名，检查服务器 zz-wb-dl.conf 的 perl_set"
+          fi
+
+      # 构建结束（成功或失败）发一封邮件到固定邮箱，推送后不必守着 Actions。
+      # 邮件由服务器上的 wb-dl-notify 发（Resend，密钥只在服务器上）。
+      - name: Email build result
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DL_HOST: 186.241.74.146
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+        run: |
+          set -uo pipefail
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts || echo '?')
+          VCODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts || echo '?')
+          SHA=$(git rev-parse --short HEAD)
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          NOTE=""
+          if [ "$BUILD_OUTCOME" = "success" ] && [ "$DEPLOY_OUTCOME" = "success" ]; then
+            STATUS=ok
+          else
+            STATUS=fail
+            if [ "$BUILD_OUTCOME" != "success" ]; then
+              NOTE=$({ grep -E '^e: |What went wrong|Execution failed for task|^FAILURE: ' build.log 2>/dev/null || true; } | tail -n 6)
+            elif [ "$DEPLOY_OUTCOME" != "success" ]; then
+              NOTE="构建成功，但同步到下载站失败；下载站仍是上一个版本。"
+            fi
+            if [ -s issue_url.txt ]; then
+              NOTE="${NOTE}"$'\n'"$(cat issue_url.txt)"
+            fi
+          fi
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DL_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          printf '%s' "$NOTE" | ssh -i ~/.ssh/id_ed25519 "wbdep@$DL_HOST" \
+            "wb-dl-notify '$STATUS' '$VERSION' '$VCODE' '$SHA' '$RUN_URL'" \
+            || echo "::warning::构建结果邮件发送失败，请检查服务器 wb-dl-notify"
